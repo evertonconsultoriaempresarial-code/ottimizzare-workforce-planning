@@ -40,7 +40,14 @@ e quais das 8 tabelas do `db/schemas.sql` já existem.
 npm run dev
 ```
 
-A página `/` mostra o mesmo diagnóstico pelo navegador, usando só a chave anon.
+O app abre em `/login`. Em desenvolvimento, `/status` mostra o mesmo diagnóstico
+pelo navegador, usando só a chave anon.
+
+Teste de ponta a ponta do login/menus contra um Supabase simulado (requer o pacote `playwright`):
+
+```bash
+npm run test:e2e
+```
 
 ## 4. Supabase CLI (Edge Functions, fases seguintes)
 
@@ -63,8 +70,13 @@ db/tests/rls_test.sql   teste de isolamento multi-tenant; roda em transação co
 db/tests/storage_test.sql teste do bucket privado pops (pastas company_id/sector_id/); também com rollback
 src/lib/env.ts          leitura/validação das variáveis públicas
 src/lib/supabase.ts     cliente Supabase único (anon key)
-src/lib/connection.ts   checagens de conexão usadas pela página /
-src/pages/              páginas (por enquanto só a de status técnico)
+src/lib/connection.ts   checagens de conexão usadas pela página /status
+src/lib/auth.tsx        sessão, profile (role) e empresa do usuário; login/logout
+src/lib/roles.ts        papéis, painel inicial de cada um e área permitida
+src/routes/             guards (RequireAuth, RequireRole) e menu por papel
+src/components/         layout base (menu lateral + barra superior)
+src/pages/              /login e placeholders das telas da Fase 2
+tests/e2e/              teste E2E do login com Supabase simulado
 scripts/                check-supabase (conexão) e check-bundle (vazamento de chaves)
 supabase/               config da CLI; Edge Functions entram em supabase/functions/
 ```

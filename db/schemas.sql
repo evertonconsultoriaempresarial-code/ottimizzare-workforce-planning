@@ -264,10 +264,15 @@ create trigger protect_company_columns before update on public.companies
   for each row execute function public.protect_company_columns();
 
 -- profiles -------------------------------------------------------------------
--- SELECT: Master vê todos; manager vê os da própria empresa
+-- SELECT: Master vê todos; manager vê os da própria empresa.
+-- Todo usuário também lê o PRÓPRIO profile, mesmo com a empresa desativada:
+-- é assim que o /login distingue "acesso desativado" de "usuário sem perfil"
+-- (o profile aparece, mas a empresa não — docs/PAGINAS.md /login).
 drop policy if exists profiles_select on public.profiles;
 create policy profiles_select on public.profiles for select to authenticated
-  using ((select public.is_master()) or company_id = (select public.current_company_id()));
+  using ((select public.is_master())
+         or company_id = (select public.current_company_id())
+         or id = (select auth.uid()));
 
 -- INSERT: só Master (cria o gestor ao cadastrar a empresa)
 drop policy if exists profiles_insert on public.profiles;

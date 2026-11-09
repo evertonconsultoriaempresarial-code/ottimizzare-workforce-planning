@@ -11,7 +11,8 @@
     "build": "tsc -b && vite build && node scripts/check-bundle.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "check:supabase": "node --env-file-if-exists=.env scripts/check-supabase.mjs"
+    "check:supabase": "node --env-file-if-exists=.env scripts/check-supabase.mjs",
+    "test:e2e": "bash tests/e2e/run.sh"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

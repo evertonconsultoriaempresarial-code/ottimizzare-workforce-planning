@@ -191,6 +191,12 @@ begin
   select count(*) into n from public.companies;  perform pg_temp.check(n = 0, 'Inativa: não vê nenhuma empresa');
   select count(*) into n from public.sectors;    perform pg_temp.check(n = 0, 'Inativa: não vê nem os próprios setores');
   select count(*) into n from public.employees;  perform pg_temp.check(n = 0, 'Inativa: não vê nem os próprios colaboradores');
+  select count(*) into n from public.profiles where id = 'dddddddd-0000-0000-0000-000000000000';
+  perform pg_temp.check(n = 1, 'Inativa: lê o próprio profile (para o /login exibir "acesso desativado")');
+  select count(*) into n from public.profiles where id <> 'dddddddd-0000-0000-0000-000000000000';
+  perform pg_temp.check(n = 0, 'Inativa: não lê nenhum outro profile');
+  perform pg_temp.check(pg_temp.affected($c$update public.profiles set full_name = 'x' where id = 'dddddddd-0000-0000-0000-000000000000'$c$) = 0,
+    'Inativa: não edita o próprio profile');
   perform pg_temp.must_deny($c$insert into public.sectors (company_id, name) values ('d0000000-0000-0000-0000-00000000000d', 'x')$c$,
     'Inativa: não cria setor');
 end $$;
