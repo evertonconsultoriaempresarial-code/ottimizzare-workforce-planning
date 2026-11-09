@@ -1,0 +1,67 @@
+# Setup local — OTTIMIZZARE Workforce Planning
+
+Stack: React + Vite + Tailwind (frontend) sobre Supabase (Postgres + Auth + Storage + Edge Functions).
+Antes de codar, leia `SKILL.md` → `README.md` → `docs/ESTRUTURA.md`.
+
+## 1. Instalar
+
+```bash
+npm install
+```
+
+## 2. Variáveis de ambiente
+
+```bash
+cp .env.example .env
+```
+
+Preencha com Supabase → Project Settings → API:
+
+| Variável | Onde é usada | Pública? |
+|---|---|---|
+| `SUPABASE_URL` | frontend + scripts | sim |
+| `SUPABASE_ANON_KEY` | frontend + scripts (chave anon/publishable) | sim — protegida pelo RLS |
+| `SUPABASE_SERVICE_ROLE_KEY` | só scripts locais / Edge Functions | **não** — ignora o RLS |
+
+Só `SUPABASE_URL` e `SUPABASE_ANON_KEY` entram no bundle (ver `vite.config.ts`).
+O `npm run build` reprova se encontrar a service role em `dist/`.
+`ANTHROPIC_API_KEY` não vai no `.env`: é secret das Edge Functions (`supabase secrets set`).
+
+## 3. Validar a conexão
+
+```bash
+npm run check:supabase
+```
+
+Confere as 3 variáveis, a chave anon (Auth + login por e-mail), a service role (acesso admin)
+e quais das 8 tabelas do `db/schemas.sql` já existem.
+
+```bash
+npm run dev
+```
+
+A página `/` mostra o mesmo diagnóstico pelo navegador, usando só a chave anon.
+
+## 4. Supabase CLI (Edge Functions, fases seguintes)
+
+```bash
+npx supabase login
+```
+
+```bash
+npx supabase link --project-ref <seu-ref>
+```
+
+## Estrutura
+
+```
+SKILL.md, README.md     guia e mapa do pacote (ler primeiro)
+docs/                   PROCESSO, ESTRUTURA, PRD, PRS, PLANO, FUNCTIONS, PAGINAS, DEPARA + PDF original
+db/schemas.sql          DDL do banco (a escrever — Fase 1, tarefa 2)
+src/lib/env.ts          leitura/validação das variáveis públicas
+src/lib/supabase.ts     cliente Supabase único (anon key)
+src/lib/connection.ts   checagens de conexão usadas pela página /
+src/pages/              páginas (por enquanto só a de status técnico)
+scripts/                check-supabase (conexão) e check-bundle (vazamento de chaves)
+supabase/               config da CLI; Edge Functions entram em supabase/functions/
+```
