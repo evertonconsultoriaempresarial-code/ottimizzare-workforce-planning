@@ -57,8 +57,9 @@ npx supabase link --project-ref <seu-ref>
 ```
 SKILL.md, README.md     guia e mapa do pacote (ler primeiro)
 docs/                   PROCESSO, ESTRUTURA, PRD, PRS, PLANO, FUNCTIONS, PAGINAS, DEPARA + PDF original
-db/schemas.sql          DDL do banco: 8 tabelas, índices, CHECKs, helpers de RLS, RLS habilitado
-db/verify.sql           checklist para rodar no SQL Editor após o schema (tudo deve vir ok = true)
+db/schemas.sql          DDL do banco: 8 tabelas, índices, CHECKs, helpers e policies de RLS
+db/verify.sql           checklist de tabelas, índices, CHECKs, functions, policies e triggers (tudo ok = true)
+db/tests/rls_test.sql   teste de isolamento multi-tenant; roda em transação com rollback (não deixa dados)
 src/lib/env.ts          leitura/validação das variáveis públicas
 src/lib/supabase.ts     cliente Supabase único (anon key)
 src/lib/connection.ts   checagens de conexão usadas pela página /

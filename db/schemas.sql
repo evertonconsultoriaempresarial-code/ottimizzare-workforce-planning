@@ -10,12 +10,13 @@
 --   1. 8 tabelas, com CHECKs e FKs
 --   2. índices de docs/ESTRUTURA.md
 --   3. helpers SECURITY DEFINER current_company_id() e is_master()
---   4. RLS habilitado em todas as tabelas (sem policies ainda = nega tudo
---      para anon/authenticated; as policies são a Fase 1, tarefa 3)
+--   4. RLS habilitado em todas as tabelas
+--   5. policies por operação (tabela de docs/ESTRUTURA.md §2), triggers que
+--      protegem colunas sensíveis e o trigger de imutabilidade de
+--      sector_indicators. Teste: db/tests/rls_test.sql
 --
--- Ainda NÃO contém (próximas tarefas da Fase 1): policies RLS por operação,
--- bucket "pops" do Storage, triggers [EXTENSÃO] de docs/FUNCTIONS.md e as
--- RPCs calculate_* (Fase 2).
+-- Ainda NÃO contém: bucket "pops" do Storage (Fase 1, tarefa 4), trigger
+-- set_profile_on_signup e as RPCs calculate_* (Fase 2).
 -- =============================================================================
 
 begin;
@@ -155,7 +156,8 @@ create index if not exists idx_ai_analyses_created_at            on public.ai_an
 --    o que evita recursão quando as policies de profiles usarem estas funções)
 -- -----------------------------------------------------------------------------
 
--- company_id do usuário logado (null se não houver profile → RLS nega tudo)
+-- company_id do usuário logado. Retorna null (→ RLS nega tudo) se não houver
+-- profile ou se a empresa estiver desativada (companies.active = false, RS-18).
 create or replace function public.current_company_id()
 returns uuid
 language sql
@@ -163,10 +165,13 @@ stable
 security definer
 set search_path = ''
 as $$
-  select p.company_id from public.profiles p where p.id = auth.uid()
+  select p.company_id
+  from public.profiles p
+  join public.companies c on c.id = p.company_id
+  where p.id = auth.uid() and c.active
 $$;
 
--- true se o usuário logado tem role = 'master'
+-- true se o usuário logado tem role = 'master' (e sua empresa está ativa)
 create or replace function public.is_master()
 returns boolean
 language sql
@@ -175,7 +180,10 @@ security definer
 set search_path = ''
 as $$
   select coalesce(
-    (select p.role = 'master' from public.profiles p where p.id = auth.uid()),
+    (select p.role = 'master'
+     from public.profiles p
+     join public.companies c on c.id = p.company_id
+     where p.id = auth.uid() and c.active),
     false
   )
 $$;
@@ -202,5 +210,169 @@ alter table public.conveniadas       enable row level security;
 alter table public.pops              enable row level security;
 alter table public.sector_indicators enable row level security;
 alter table public.ai_analyses       enable row level security;
+
+-- -----------------------------------------------------------------------------
+-- 5. Policies RLS — tabela de docs/ESTRUTURA.md §2
+--    Regra do tenant: company_id = current_company_id() OU is_master().
+--    Policies valem só para "authenticated"; anon não tem nenhuma (nega tudo).
+--    service_role ignora o RLS (é como as Edge Functions/RPCs gravam).
+--    Os helpers vão entre (select ...) para o Postgres avaliá-los 1x por query.
+-- -----------------------------------------------------------------------------
+
+-- companies ------------------------------------------------------------------
+-- SELECT: Master vê todas; manager só a própria
+drop policy if exists companies_select on public.companies;
+create policy companies_select on public.companies for select to authenticated
+  using ((select public.is_master()) or id = (select public.current_company_id()));
+
+-- INSERT: só Master
+drop policy if exists companies_insert on public.companies;
+create policy companies_insert on public.companies for insert to authenticated
+  with check ((select public.is_master()));
+
+-- UPDATE: Master qualquer; manager só a própria (colunas protegidas pelo trigger abaixo)
+drop policy if exists companies_update on public.companies;
+create policy companies_update on public.companies for update to authenticated
+  using ((select public.is_master()) or id = (select public.current_company_id()))
+  with check ((select public.is_master()) or id = (select public.current_company_id()));
+
+-- DELETE: só Master (o caminho normal é soft-delete via active)
+drop policy if exists companies_delete on public.companies;
+create policy companies_delete on public.companies for delete to authenticated
+  using ((select public.is_master()));
+
+-- Manager não altera is_master (ESTRUTURA §2) nem active/created_by
+-- (desativar é exclusivo do Master via deactivate-company, RS-18).
+create or replace function public.protect_company_columns()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if current_user = 'authenticated' and not public.is_master() then
+    if new.is_master  is distinct from old.is_master  then raise exception 'Somente o Master pode alterar is_master' using errcode = '42501'; end if;
+    if new.active     is distinct from old.active     then raise exception 'Somente o Master pode ativar/desativar empresas' using errcode = '42501'; end if;
+    if new.created_by is distinct from old.created_by then raise exception 'created_by não pode ser alterado' using errcode = '42501'; end if;
+  end if;
+  return new;
+end
+$$;
+drop trigger if exists protect_company_columns on public.companies;
+create trigger protect_company_columns before update on public.companies
+  for each row execute function public.protect_company_columns();
+
+-- profiles -------------------------------------------------------------------
+-- SELECT: Master vê todos; manager vê os da própria empresa
+drop policy if exists profiles_select on public.profiles;
+create policy profiles_select on public.profiles for select to authenticated
+  using ((select public.is_master()) or company_id = (select public.current_company_id()));
+
+-- INSERT: só Master (cria o gestor ao cadastrar a empresa)
+drop policy if exists profiles_insert on public.profiles;
+create policy profiles_insert on public.profiles for insert to authenticated
+  with check ((select public.is_master()));
+
+-- UPDATE: Master qualquer; o próprio usuário edita o próprio registro
+-- (o trigger abaixo restringe o usuário comum a full_name)
+drop policy if exists profiles_update on public.profiles;
+create policy profiles_update on public.profiles for update to authenticated
+  using ((select public.is_master()) or (id = (select auth.uid()) and company_id = (select public.current_company_id())))
+  with check ((select public.is_master()) or (id = (select auth.uid()) and company_id = (select public.current_company_id())));
+
+-- DELETE: só Master
+drop policy if exists profiles_delete on public.profiles;
+create policy profiles_delete on public.profiles for delete to authenticated
+  using ((select public.is_master()));
+
+-- "o próprio usuário edita o próprio nome": não-Master só muda full_name
+-- (impede um gestor de se promover a master ou trocar de empresa)
+create or replace function public.protect_profile_columns()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if current_user = 'authenticated' and not public.is_master() then
+    if new.id         is distinct from old.id
+    or new.company_id is distinct from old.company_id
+    or new.role       is distinct from old.role
+    or new.email      is distinct from old.email
+    or new.created_at is distinct from old.created_at then
+      raise exception 'Você só pode alterar o próprio nome (full_name)' using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end
+$$;
+drop trigger if exists protect_profile_columns on public.profiles;
+create trigger protect_profile_columns before update on public.profiles
+  for each row execute function public.protect_profile_columns();
+
+-- sectors, employees, conveniadas, pops --------------------------------------
+-- SELECT/INSERT/UPDATE/DELETE: manager da própria empresa ou Master.
+-- O WITH CHECK do UPDATE impede mover um registro para outra empresa.
+do $$
+declare t text;
+begin
+  foreach t in array array['sectors', 'employees', 'conveniadas', 'pops'] loop
+    execute format('drop policy if exists %1$s_select on public.%1$s', t);
+    execute format('create policy %1$s_select on public.%1$s for select to authenticated
+      using ((select public.is_master()) or company_id = (select public.current_company_id()))', t);
+
+    execute format('drop policy if exists %1$s_insert on public.%1$s', t);
+    execute format('create policy %1$s_insert on public.%1$s for insert to authenticated
+      with check ((select public.is_master()) or company_id = (select public.current_company_id()))', t);
+
+    execute format('drop policy if exists %1$s_update on public.%1$s', t);
+    execute format('create policy %1$s_update on public.%1$s for update to authenticated
+      using ((select public.is_master()) or company_id = (select public.current_company_id()))
+      with check ((select public.is_master()) or company_id = (select public.current_company_id()))', t);
+
+    execute format('drop policy if exists %1$s_delete on public.%1$s', t);
+    execute format('create policy %1$s_delete on public.%1$s for delete to authenticated
+      using ((select public.is_master()) or company_id = (select public.current_company_id()))', t);
+  end loop;
+end
+$$;
+
+-- sector_indicators e ai_analyses ---------------------------------------------
+-- SELECT e DELETE: Master ou manager da mesma empresa.
+-- INSERT: sem policy → só service_role (RPC/Edge Function), RS-19.
+-- UPDATE: sem policy → ninguém pelo app.
+do $$
+declare t text;
+begin
+  foreach t in array array['sector_indicators', 'ai_analyses'] loop
+    execute format('drop policy if exists %1$s_select on public.%1$s', t);
+    execute format('create policy %1$s_select on public.%1$s for select to authenticated
+      using ((select public.is_master()) or company_id = (select public.current_company_id()))', t);
+
+    execute format('drop policy if exists %1$s_delete on public.%1$s', t);
+    execute format('create policy %1$s_delete on public.%1$s for delete to authenticated
+      using ((select public.is_master()) or company_id = (select public.current_company_id()))', t);
+  end loop;
+end
+$$;
+
+-- Snapshot imutável: bloqueia UPDATE em sector_indicators inclusive para
+-- service_role (trigger [EXTENSÃO] de docs/FUNCTIONS.md).
+create or replace function public.handle_new_sector_indicator()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  raise exception 'sector_indicators é um snapshot imutável: calcule um novo em vez de alterar'
+    using errcode = '42501';
+end
+$$;
+drop trigger if exists handle_new_sector_indicator on public.sector_indicators;
+create trigger handle_new_sector_indicator before update on public.sector_indicators
+  for each row execute function public.handle_new_sector_indicator();
+
+-- Defesa extra para RS-19: o app (anon/authenticated) não tem nem o privilégio
+-- de INSERT/UPDATE nessas tabelas, independentemente de policies futuras.
+revoke insert, update on public.sector_indicators from anon, authenticated;
+revoke insert, update on public.ai_analyses       from anon, authenticated;
 
 commit;

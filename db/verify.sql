@@ -17,7 +17,18 @@ expected_checks(name, must_contain) as (
          ('profiles_role_check',             array['master', 'company_manager']),
          ('sector_indicators_status_check',  array['overload', 'balanced', 'idle'])
 ),
-expected_functions(name) as (values ('current_company_id'), ('is_master'))
+expected_functions(name) as (values ('current_company_id'), ('is_master')),
+-- policies esperadas por tabela (docs/ESTRUTURA.md §2)
+expected_policies(tbl, cmds) as (
+  values ('companies', 'DELETE,INSERT,SELECT,UPDATE'), ('profiles', 'DELETE,INSERT,SELECT,UPDATE'),
+         ('sectors', 'DELETE,INSERT,SELECT,UPDATE'), ('employees', 'DELETE,INSERT,SELECT,UPDATE'),
+         ('conveniadas', 'DELETE,INSERT,SELECT,UPDATE'), ('pops', 'DELETE,INSERT,SELECT,UPDATE'),
+         ('sector_indicators', 'DELETE,SELECT'), ('ai_analyses', 'DELETE,SELECT')
+),
+expected_triggers(tbl, name) as (
+  values ('companies', 'protect_company_columns'), ('profiles', 'protect_profile_columns'),
+         ('sector_indicators', 'handle_new_sector_indicator')
+)
 select 'tabela' as tipo, t.name as objeto,
        (c.oid is not null) as ok,
        case when c.oid is null then 'não existe'
@@ -45,4 +56,16 @@ select 'function', f.name || '()',
             else 'existe, mas NÃO é SECURITY DEFINER' end
 from expected_functions f
 left join pg_proc p on p.proname = f.name and p.pronamespace = 'public'::regnamespace
+union all
+select 'policies', e.tbl,
+       coalesce(string_agg(p.cmd, ',' order by p.cmd), '') = e.cmds,
+       'esperado ' || e.cmds || ' · encontrado ' || coalesce(string_agg(p.cmd, ',' order by p.cmd), 'nenhuma')
+from expected_policies e
+left join pg_policies p on p.schemaname = 'public' and p.tablename = e.tbl
+group by e.tbl, e.cmds
+union all
+select 'trigger', t.tbl || '.' || t.name, (g.oid is not null),
+       case when g.oid is null then 'não existe' else 'existe' end
+from expected_triggers t
+left join pg_trigger g on g.tgname = t.name and g.tgrelid = ('public.' || t.tbl)::regclass
 order by 1, 2;
