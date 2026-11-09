@@ -15,8 +15,10 @@
 --      protegem colunas sensíveis e o trigger de imutabilidade de
 --      sector_indicators. Teste: db/tests/rls_test.sql
 --
--- Ainda NÃO contém: bucket "pops" do Storage (Fase 1, tarefa 4), trigger
--- set_profile_on_signup e as RPCs calculate_* (Fase 2).
+--   6. bucket privado "pops" no Storage com policies por pasta
+--      company_id/sector_id/. Teste: db/tests/storage_test.sql
+--
+-- Ainda NÃO contém: trigger set_profile_on_signup e as RPCs calculate_* (Fase 2).
 -- =============================================================================
 
 begin;
@@ -374,5 +376,71 @@ create trigger handle_new_sector_indicator before update on public.sector_indica
 -- de INSERT/UPDATE nessas tabelas, independentemente de policies futuras.
 revoke insert, update on public.sector_indicators from anon, authenticated;
 revoke insert, update on public.ai_analyses       from anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 6. Storage: bucket privado "pops" (ESTRUTURA §2 e §3, PRS RS-09)
+--    Caminho obrigatório: <company_id>/<sector_id>/<arquivo>
+--    Leitura/escrita: membros da empresa da 1ª pasta (current_company_id())
+--    ou Master (is_master()). A Edge Function upload-pop usa service role.
+-- -----------------------------------------------------------------------------
+
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('pops', 'pops', false, 52428800)  -- 50 MB por arquivo (PRS: "definir um limite")
+on conflict (id) do update
+  set public = false, file_size_limit = excluded.file_size_limit;
+
+-- SELECT (baixar/listar) e DELETE: arquivo dentro da pasta da própria empresa
+drop policy if exists pops_storage_select on storage.objects;
+create policy pops_storage_select on storage.objects for select to authenticated
+  using (
+    bucket_id = 'pops'
+    and ((select public.is_master())
+         or (storage.foldername(name))[1] = (select public.current_company_id())::text)
+  );
+
+drop policy if exists pops_storage_delete on storage.objects;
+create policy pops_storage_delete on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'pops'
+    and ((select public.is_master())
+         or (storage.foldername(name))[1] = (select public.current_company_id())::text)
+  );
+
+-- INSERT (upload) e UPDATE (substituir): além da empresa, exige o formato
+-- exato company_id/sector_id/arquivo e que o setor pertença àquela empresa.
+drop policy if exists pops_storage_insert on storage.objects;
+create policy pops_storage_insert on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'pops'
+    and array_length(storage.foldername(name), 1) = 2
+    and ((select public.is_master())
+         or (storage.foldername(name))[1] = (select public.current_company_id())::text)
+    and exists (
+      select 1 from public.sectors s
+      -- "objects.name" qualificado: sem isso, "name" seria lido como sectors.name
+      where s.company_id::text = (storage.foldername(objects.name))[1]
+        and s.id::text         = (storage.foldername(objects.name))[2]
+    )
+  );
+
+drop policy if exists pops_storage_update on storage.objects;
+create policy pops_storage_update on storage.objects for update to authenticated
+  using (
+    bucket_id = 'pops'
+    and ((select public.is_master())
+         or (storage.foldername(name))[1] = (select public.current_company_id())::text)
+  )
+  with check (
+    bucket_id = 'pops'
+    and array_length(storage.foldername(name), 1) = 2
+    and ((select public.is_master())
+         or (storage.foldername(name))[1] = (select public.current_company_id())::text)
+    and exists (
+      select 1 from public.sectors s
+      -- "objects.name" qualificado: sem isso, "name" seria lido como sectors.name
+      where s.company_id::text = (storage.foldername(objects.name))[1]
+        and s.id::text         = (storage.foldername(objects.name))[2]
+    )
+  );
 
 commit;

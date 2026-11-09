@@ -68,4 +68,14 @@ select 'trigger', t.tbl || '.' || t.name, (g.oid is not null),
        case when g.oid is null then 'não existe' else 'existe' end
 from expected_triggers t
 left join pg_trigger g on g.tgname = t.name and g.tgrelid = ('public.' || t.tbl)::regclass
+union all
+select 'storage', 'bucket pops',
+       coalesce(bool_and(not b.public), false),
+       coalesce(min(case when b.public then 'existe, mas é PÚBLICO' else 'existe, privado, limite ' || coalesce((b.file_size_limit / 1048576)::text || ' MB', 'nenhum') end), 'não existe')
+from (select 1) x left join storage.buckets b on b.id = 'pops'
+union all
+select 'storage', 'policies pops em storage.objects',
+       coalesce(string_agg(p.cmd, ',' order by p.cmd), '') = 'DELETE,INSERT,SELECT,UPDATE',
+       'esperado DELETE,INSERT,SELECT,UPDATE · encontrado ' || coalesce(string_agg(p.cmd, ',' order by p.cmd), 'nenhuma')
+from pg_policies p where p.schemaname = 'storage' and p.tablename = 'objects' and p.policyname like 'pops_storage_%'
 order by 1, 2;
