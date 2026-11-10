@@ -4,6 +4,8 @@ import Login from './pages/Login'
 import NotFound from './pages/NotFound'
 import Placeholder from './pages/Placeholder'
 import ConnectionStatus from './pages/ConnectionStatus'
+import CompaniesList from './pages/master/CompaniesList'
+import CompanyNew from './pages/master/CompanyNew'
 import { HomeRedirect, RequireAuth, RequireRole } from './routes/guards'
 
 // Rotas literais de docs/ESTRUTURA.md §4 / docs/PAGINAS.md.
@@ -20,8 +22,8 @@ export default function App() {
         <Route index element={<HomeRedirect />} />
         <Route element={<AppLayout />}>
           <Route element={<RequireRole role="master" />}>
-            <Route path="/master/companies" element={<Placeholder title="Empresas-clientes" description="Todas as empresas-clientes cadastradas pela OTTIMIZZARE." />} />
-            <Route path="/master/companies/new" element={<Placeholder title="Cadastrar empresa" description="Cadastro de empresa-cliente e criação do acesso do gestor." />} />
+            <Route path="/master/companies" element={<CompaniesList />} />
+            <Route path="/master/companies/new" element={<CompanyNew />} />
             <Route path="/master/companies/:companyId" element={<Placeholder title="Visão da empresa" description="Setores, indicadores e análises da IA de uma empresa-cliente." />} />
           </Route>
           <Route path="/dashboard" element={<Placeholder title="Painel" description="Status de cada setor: sobrecarga, equilíbrio ou ociosidade." />} />

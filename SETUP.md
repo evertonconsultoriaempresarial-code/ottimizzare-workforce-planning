@@ -49,7 +49,22 @@ Teste de ponta a ponta do login/menus contra um Supabase simulado (requer o paco
 npm run test:e2e
 ```
 
-## 4. Supabase CLI (Edge Functions, fases seguintes)
+## 4. Testes
+
+```bash
+npm run test:functions
+```
+
+Lógica das Edge Functions (`handler.ts`) com dependências em memória.
+
+```bash
+npm run test:e2e
+```
+
+Login, menus e cadastro de empresas no navegador, contra um Supabase simulado
+(requer o pacote `playwright`). Os testes de banco ficam em `db/tests/` (rodar no SQL Editor).
+
+## 5. Edge Functions (Supabase CLI)
 
 ```bash
 npx supabase login
@@ -58,6 +73,13 @@ npx supabase login
 ```bash
 npx supabase link --project-ref <seu-ref>
 ```
+
+```bash
+npx supabase functions deploy create-company-client
+```
+
+As variáveis `SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY` são injetadas
+automaticamente pelo Supabase nas Edge Functions — não é preciso configurá-las.
 
 ## Estrutura
 
@@ -75,8 +97,11 @@ src/lib/auth.tsx        sessão, profile (role) e empresa do usuário; login/log
 src/lib/roles.ts        papéis, painel inicial de cada um e área permitida
 src/routes/             guards (RequireAuth, RequireRole) e menu por papel
 src/components/         layout base (menu lateral + barra superior)
-src/pages/              /login e placeholders das telas da Fase 2
+src/lib/companies.ts    listagem de empresas e chamada à create-company-client
+src/pages/              /login, master/ (empresas) e placeholders das demais telas
 tests/e2e/              teste E2E do login com Supabase simulado
 scripts/                check-supabase (conexão) e check-bundle (vazamento de chaves)
-supabase/               config da CLI; Edge Functions entram em supabase/functions/
+supabase/functions/     Edge Functions: <nome>/handler.ts (lógica testável), deps.ts (supabase-js), index.ts (Deno.serve)
+supabase/               config.toml da CLI
+tests/functions/        testes das Edge Functions (node:test)
 ```

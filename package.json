@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "check:supabase": "node --env-file-if-exists=.env scripts/check-supabase.mjs",
-    "test:e2e": "bash tests/e2e/run.sh"
+    "test:e2e": "bash tests/e2e/run.sh",
+    "test:functions": "node --test \"tests/functions/*.test.ts\""
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",
