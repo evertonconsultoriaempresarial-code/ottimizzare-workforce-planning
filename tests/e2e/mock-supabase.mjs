@@ -20,7 +20,7 @@ const PORT = Number(process.env.MOCK_PORT ?? 54321)
 
 // ---------------------------------------------------------------- estado
 // falhas simuladas, ligadas pelo teste via POST /__flags
-const flags = { failProfileFor: '', failCompaniesList: false, failUpload: false, noSectors: false }
+const flags = { failProfileFor: '', failCompaniesList: false, failUpload: false, noSectors: false, failWrites: false }
 const companies = new Map() // id -> { id, name, client_type, is_master, active, created_at }
 const users = new Map() // id -> { id, email, password }
 const profiles = new Map() // id -> { id, company_id, role, full_name, email }
@@ -49,7 +49,7 @@ for (const [id, company_id, name] of [
   ['5b000000-0000-0000-0000-00000000000b', PROMED, 'Medicina do Trabalho'],
   ['5b000000-0000-0000-0000-0000000000b2', PROMED, 'Administrativo'],
   ['5d000000-0000-0000-0000-00000000000d', INATIVA, 'Atendimento'],
-]) sectors.set(id, { id, company_id, name })
+]) sectors.set(id, { id, company_id, name, daily_productive_hours: 8, created_at: '2026-10-20T00:00:00Z' })
 function addPop(sector_id, title, file, created_at) {
   const sec = sectors.get(sector_id)
   const storage_path = `${sec.company_id}/${sector_id}/0000aaaa-${file}`
@@ -59,6 +59,27 @@ function addPop(sector_id, title, file, created_at) {
 }
 addPop('5b000000-0000-0000-0000-00000000000b', 'POP - Emissão de ASO', 'pop-aso.pdf', '2026-11-01T13:00:00Z')
 addPop('5d000000-0000-0000-0000-00000000000d', 'POP da empresa inativa', 'pop-inativa.pdf', '2026-11-02T13:00:00Z')
+
+const employees = new Map() // id -> { id, company_id, sector_id, full_name, tasks_per_employee, created_at }
+const conveniadas = new Map() // id -> { id, company_id, name, active, notes, created_at }
+for (const [sector_id, full_name, tasks] of [
+  ['5b000000-0000-0000-0000-00000000000b', 'Ana Souza', 10],
+  ['5b000000-0000-0000-0000-00000000000b', 'Bruno Lima', 12],
+  ['5b000000-0000-0000-0000-0000000000b2', 'Carla Dias', 8],
+  ['5d000000-0000-0000-0000-00000000000d', 'Colaborador da Inativa', 5],
+]) {
+  const id = randomUUID()
+  employees.set(id, { id, company_id: sectors.get(sector_id).company_id, sector_id, full_name, tasks_per_employee: tasks, created_at: '2026-11-01T00:00:00Z' })
+}
+for (const [company_id, name, active, notes] of [
+  [PROMED, 'Construtora Alfa', true, 'ASO e PCMSO'],
+  [PROMED, 'Indústria Beta', true, null],
+  [PROMED, 'Comércio Gama', false, 'contrato encerrado'],
+  [INATIVA, 'Conveniada da Inativa', true, null],
+]) {
+  const id = randomUUID()
+  conveniadas.set(id, { id, company_id, name, active, notes, created_at: '2026-11-01T00:00:00Z' })
+}
 
 // ---------------------------------------------------------------- "RLS"
 const ownCompany = (caller) => (caller && profiles.get(caller.id) ? companies.get(profiles.get(caller.id).company_id) : null)
@@ -158,6 +179,106 @@ const uploadPop = createUploadPopHandler({
   log: (m, e) => fnLog.push(`upload-pop: ${m} ${e ?? ''}`),
 })
 
+// ---------------------------------------------------------------- REST genérico
+// Espelha o db/schemas.sql: RLS (empresa do usuário ou Master), CHECKs, FKs
+// compostas (setor da mesma empresa), FK restrict em sectors e o trigger
+// protect_company_columns. Erros no formato do PostgREST ({ code, message }).
+const TABLES = { companies, sectors, employees, conveniadas, pops, sector_indicators: new Map() }
+const pgError = (status, code, message) => ({ status, body: { code, message, details: null, hint: null } })
+const companyOf = (table, row) => (table === 'companies' ? row.id : row.company_id)
+const sameCompanySector = (row) => sectors.get(row.sector_id)?.company_id === row.company_id
+
+function checkRow(table, row) {
+  if (table === 'companies' && !['b2b', 'b2c'].includes(row.client_type)) return pgError(400, '23514', 'violates check constraint "companies_client_type_check"')
+  if (table === 'sectors' && (!row.name || !(Number(row.daily_productive_hours) >= 0))) return pgError(400, '23514', 'violates check constraint "sectors_daily_productive_hours_check"')
+  if (table === 'employees') {
+    if (!row.full_name || !Number.isInteger(row.tasks_per_employee) || row.tasks_per_employee < 0) return pgError(400, '23514', 'violates check constraint "employees_tasks_per_employee_check"')
+    if (!sameCompanySector(row)) return pgError(409, '23503', 'violates foreign key constraint "employees_sector_same_company_fkey"')
+  }
+  if (table === 'pops' && !sameCompanySector(row)) return pgError(409, '23503', 'violates foreign key constraint "pops_sector_same_company_fkey"')
+  if (table === 'conveniadas' && !row.name) return pgError(400, '23502', 'null value in column "name"')
+  return null
+}
+
+function restTable(table, req, u, caller, body) {
+  const store = TABLES[table]
+  const master = isMaster(caller)
+  const visible = (row) =>
+    table === 'companies' ? canSeeCompany(caller, row) : canSeeCompanyId(caller, row.company_id) && !(table === 'sectors' && flags.noSectors)
+  // filtros col=eq.valor
+  const reserved = new Set(['select', 'order', 'limit', 'offset', 'columns'])
+  const matches = (row) => [...u.searchParams].every(([k, v]) => reserved.has(k) || !v.startsWith('eq.') || String(row[k]) === v.slice(3))
+  const project = (row) => {
+    const cols = (u.searchParams.get('select') || '*').split(',').map((c) => c.trim())
+    return cols.includes('*') ? { ...row } : Object.fromEntries(cols.map((c) => [c, row[c]]))
+  }
+  const wantsRows = (req.headers.prefer || '').includes('return=representation')
+  if (flags.failWrites && req.method !== 'GET' && req.method !== 'HEAD') return pgError(500, 'XX000', 'falha simulada')
+
+  if (req.method === 'GET') {
+    if (table === 'companies' && flags.failCompaniesList && !u.searchParams.has('id')) return { status: 500, body: { message: 'falha simulada' } }
+    let rows = [...store.values()].filter(visible).filter(matches)
+    const order = (u.searchParams.get('order') || '').split(',')[0]
+    if (order) {
+      const [col, dir] = order.split('.')
+      rows.sort((a, b) => String(a[col]).localeCompare(String(b[col]), 'pt-BR') * (dir === 'desc' ? -1 : 1))
+    }
+    const range = /^(\d+)-(\d+)$/.exec(req.headers.range || '')
+    if (range) rows = rows.slice(Number(range[1]), Number(range[2]) + 1)
+    // .single(): o PostgREST devolve um objeto (ou 406 se não houver exatamente 1 linha)
+    if ((req.headers.accept || '').includes('vnd.pgrst.object')) {
+      return rows.length === 1 ? { status: 200, body: project(rows[0]) } : pgError(406, 'PGRST116', 'JSON object requested, multiple (or no) rows returned')
+    }
+    return { status: 200, body: rows.map(project) }
+  }
+
+  if (req.method === 'POST') {
+    const input = JSON.parse(body || '[]')
+    const list = Array.isArray(input) ? input : [input]
+    const created = []
+    for (const item of list) {
+      const row = { id: randomUUID(), created_at: new Date().toISOString(), ...(table === 'conveniadas' ? { active: true, notes: null } : {}), ...item }
+      if (table === 'companies' ? !master : !canSeeCompanyId(caller, row.company_id))
+        return pgError(403, '42501', `new row violates row-level security policy for table "${table}"`)
+      const err = checkRow(table, row)
+      if (err) return err
+      created.push(row)
+    }
+    for (const row of created) store.set(row.id, row) // tudo ou nada, como numa transação
+    return { status: 201, body: wantsRows ? created.map(project) : undefined }
+  }
+
+  if (req.method === 'PATCH') {
+    const patch = JSON.parse(body || '{}')
+    const targets = [...store.values()].filter(visible).filter(matches)
+    const updated = []
+    for (const row of targets) {
+      const next = { ...row, ...patch }
+      if (table === 'companies' && !master && ['is_master', 'active', 'created_by'].some((k) => k in patch && patch[k] !== row[k]))
+        return pgError(403, '42501', 'Somente o Master pode alterar is_master/active')
+      if (!(table === 'companies' ? canSeeCompany(caller, next) : canSeeCompanyId(caller, next.company_id)))
+        return pgError(403, '42501', `new row violates row-level security policy for table "${table}"`)
+      const err = checkRow(table, next)
+      if (err) return err
+      updated.push(next)
+    }
+    for (const row of updated) store.set(row.id, row)
+    return wantsRows ? { status: 200, body: updated.map(project) } : { status: 204 }
+  }
+
+  if (req.method === 'DELETE') {
+    const targets = [...store.values()].filter(visible).filter(matches)
+    if (table === 'companies' && !master) return wantsRows ? { status: 200, body: [] } : { status: 204 }
+    if (table === 'sectors') {
+      const inUse = targets.find((sec) => [...employees.values(), ...pops.values()].some((x) => x.sector_id === sec.id))
+      if (inUse) return pgError(409, '23503', 'update or delete on table "sectors" violates foreign key constraint')
+    }
+    for (const row of targets) store.delete(row.id)
+    return wantsRows ? { status: 200, body: targets.map(project) } : { status: 204 }
+  }
+  return { status: 405, body: { message: 'method not allowed' } }
+}
+
 // ---------------------------------------------------------------- HTTP
 const eq = (u, k) => (u.searchParams.get(k) || '').replace(/^eq\./, '')
 
@@ -184,6 +305,10 @@ http
         users: [...users.values()].map((x) => x.email),
         profiles: profiles.size,
         pops: [...pops.values()].map((x) => ({ title: x.title, storage_path: x.storage_path })),
+        sectors: [...sectors.values()].map((x) => ({ name: x.name, company_id: x.company_id, daily_productive_hours: x.daily_productive_hours })),
+        employees: [...employees.values()].map((x) => ({ full_name: x.full_name, company_id: x.company_id, sector_id: x.sector_id, tasks_per_employee: x.tasks_per_employee })),
+        conveniadas: [...conveniadas.values()].map((x) => ({ name: x.name, company_id: x.company_id, active: x.active })),
+        companyTypes: Object.fromEntries([...companies.values()].map((c) => [c.name, c.client_type])),
         objects: [...objects.keys()],
         fnLog,
       })
@@ -221,28 +346,11 @@ http
       // regra: o usuário sempre lê o próprio profile
       return send(200, p && eq(u, 'id') === caller.id ? [p] : [])
     }
-    if (u.pathname === '/rest/v1/companies') {
-      let rows = [...companies.values()].filter((c) => canSeeCompany(caller, c))
-      if (u.searchParams.has('id')) rows = rows.filter((c) => c.id === eq(u, 'id'))
-      if (u.searchParams.has('is_master')) rows = rows.filter((c) => String(c.is_master) === eq(u, 'is_master'))
-      if ((u.searchParams.get('order') || '').startsWith('created_at.desc')) rows.sort((a, b) => b.created_at.localeCompare(a.created_at))
-      if (flags.failCompaniesList && !u.searchParams.has('id')) return send(500, { message: 'falha simulada' })
-      return send(200, rows)
-    }
-    if (u.pathname === '/rest/v1/sector_indicators') return send(200, [])
-    if (u.pathname === '/rest/v1/sectors') {
-      let rows = visibleSectors(caller)
-      if (u.searchParams.has('id')) rows = rows.filter((x) => x.id === eq(u, 'id'))
-      return send(200, rows.sort((a, b) => a.name.localeCompare(b.name)))
-    }
-    if (u.pathname === '/rest/v1/pops') {
-      const vis = [...pops.values()].filter((x) => canSeeCompanyId(caller, x.company_id))
-      if (req.method === 'DELETE') {
-        const target = vis.find((x) => x.id === eq(u, 'id'))
-        if (target) pops.delete(target.id)
-        return send(204)
-      }
-      return send(200, vis.sort((a, b) => b.created_at.localeCompare(a.created_at)).map(({ company_id: _, ...x }) => x))
+    if (u.pathname.startsWith('/rest/v1/') && TABLES[u.pathname.slice(9)]) {
+      const r = restTable(u.pathname.slice(9), req, u, caller, body)
+      if (r.headers) res.writeHead(r.status, { ...cors, 'Content-Type': 'application/json', ...r.headers })
+      else res.writeHead(r.status, { ...cors, 'Content-Type': 'application/json' })
+      return res.end(r.body === undefined ? '' : JSON.stringify(r.body))
     }
 
     // Storage

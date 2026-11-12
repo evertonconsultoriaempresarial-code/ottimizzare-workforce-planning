@@ -7,6 +7,10 @@ import ConnectionStatus from './pages/ConnectionStatus'
 import CompaniesList from './pages/master/CompaniesList'
 import CompanyNew from './pages/master/CompanyNew'
 import Pops from './pages/Pops'
+import CompanyProfile from './pages/CompanyProfile'
+import Sectors from './pages/Sectors'
+import Employees from './pages/Employees'
+import Conveniadas from './pages/Conveniadas'
 import { HomeRedirect, RequireAuth, RequireRole } from './routes/guards'
 
 // Rotas literais de docs/ESTRUTURA.md §4 / docs/PAGINAS.md.
@@ -28,10 +32,10 @@ export default function App() {
             <Route path="/master/companies/:companyId" element={<Placeholder title="Visão da empresa" description="Setores, indicadores e análises da IA de uma empresa-cliente." />} />
           </Route>
           <Route path="/dashboard" element={<Placeholder title="Painel" description="Status de cada setor: sobrecarga, equilíbrio ou ociosidade." />} />
-          <Route path="/company-profile" element={<Placeholder title="Perfil da empresa" description="Tipo de cliente atendido (B2B/B2C) e dados básicos." />} />
-          <Route path="/sectors" element={<Placeholder title="Setores" description="Setores e horas produtivas diárias." />} />
-          <Route path="/employees" element={<Placeholder title="Colaboradores" description="Colaboradores por setor e tarefas mapeadas." />} />
-          <Route path="/conveniadas" element={<Placeholder title="Conveniadas" description="Contratos ativos e permanentes." />} />
+          <Route path="/company-profile" element={<CompanyProfile />} />
+          <Route path="/sectors" element={<Sectors />} />
+          <Route path="/employees" element={<Employees />} />
+          <Route path="/conveniadas" element={<Conveniadas />} />
           <Route path="/pops" element={<Pops />} />
           <Route path="/indicators" element={<Placeholder title="Indicadores OTZ" description="Os cinco indicadores da metodologia OTZ por setor." />} />
           <Route path="/ai-analysis" element={<Placeholder title="Análise da IA" description="Diagnóstico e sugestões de redistribuição geradas pela IA." />} />

@@ -1,5 +1,6 @@
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { requireSupabase } from './supabase'
+import { ensureAffected } from './db'
 
 export type ClientType = 'b2b' | 'b2c'
 
@@ -69,4 +70,19 @@ export async function createCompanyClient(input: NewCompanyInput): Promise<Creat
     }
   }
   return { ok: false, message: 'Não foi possível falar com o servidor. Tente novamente.' }
+}
+
+export type CompanyProfile = { id: string; name: string; client_type: ClientType; active: boolean }
+
+export async function getCompanyProfile(companyId: string): Promise<CompanyProfile> {
+  const { data, error } = await requireSupabase().from('companies').select('id, name, client_type, active').eq('id', companyId).single()
+  if (error) throw error
+  return data as CompanyProfile
+}
+
+/** Gestor só altera client_type (o trigger protect_company_columns barra is_master/active). */
+export async function updateClientType(companyId: string, clientType: ClientType): Promise<void> {
+  const { data, error } = await requireSupabase().from('companies').update({ client_type: clientType }).eq('id', companyId).select('id')
+  if (error) throw error
+  ensureAffected(data)
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { useAuth } from '../lib/auth'
+import { useWorkingCompany } from '../lib/workingCompany'
+import { CompanyScope } from '../components/CompanyScope'
 import { ACCEPT_ATTR, ALLOWED_EXTENSIONS, MAX_FILE_BYTES, deletePop, displayFileName, downloadUrl, fileProblem, listPops, listSectors, uploadPop, type Pop, type Sector } from '../lib/pops'
 import { Spinner } from '../components/Spinner'
 
@@ -8,9 +9,18 @@ const dateFmt = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle
 const sizeFmt = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
 
 /** /pops — POPs por setor, upload manual via upload-pop (docs/PAGINAS.md). */
-export default function Pops() {
-  const { profile } = useAuth()
-  const isMaster = profile?.role === 'master'
+export default function PopsPage() {
+  return (
+    <section>
+      <CompanyScope>
+        <Pops />
+      </CompanyScope>
+    </section>
+  )
+}
+
+function Pops() {
+  const { companyId } = useWorkingCompany()
   const [sectors, setSectors] = useState<Sector[] | null>(null)
   const [pops, setPops] = useState<Pop[] | null>(null)
   const [loadError, setLoadError] = useState(false)
@@ -21,16 +31,17 @@ export default function Pops() {
   const [busyId, setBusyId] = useState<string | null>(null)
 
   const load = useCallback(async () => {
+    if (!companyId) return
     setLoadError(false)
     setPops(null)
     try {
-      const [s, p] = await Promise.all([listSectors(isMaster), listPops()])
+      const [s, p] = await Promise.all([listSectors(companyId), listPops(companyId)])
       setSectors(s)
       setPops(p)
     } catch {
       setLoadError(true)
     }
-  }, [isMaster])
+  }, [companyId])
 
   useEffect(() => {
     void load()
@@ -72,7 +83,7 @@ export default function Pops() {
   const noSectors = sectors !== null && sectors.length === 0
 
   return (
-    <section>
+    <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-brand-900">POPs</h1>
@@ -223,7 +234,7 @@ export default function Pops() {
           }}
         />
       )}
-    </section>
+    </>
   )
 }
 

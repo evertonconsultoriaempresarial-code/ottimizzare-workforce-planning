@@ -11,3 +11,4 @@ export E2E_ANON=$ANON
 node tests/e2e/login.e2e.cjs "${1:-}"
 node tests/e2e/companies.e2e.cjs "${1:-}"
 node tests/e2e/pops.e2e.cjs "${1:-}"
+node tests/e2e/cadastros.e2e.cjs "${1:-}"

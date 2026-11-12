@@ -111,17 +111,23 @@ const pdf = (name, text = '%PDF-1.4 POP de teste') => ({ name, mimeType: 'applic
   check(await p.locator('button:text-is("Enviar POP")').first().isDisabled(), 'sem setores: orienta cadastrar setores e desabilita o envio')
   await flags({ noSectors: false })
 
-  // 9. Master vê POPs de todas as empresas, com o nome da empresa no setor
+  // 9. Master: escolhe a empresa em acompanhamento e vê só os POPs dela
   await p.click('text=Sair'); await p.waitForURL('**/login')
   await login(p, 'master@ott.test'); await p.waitForURL('**/master/companies')
-  await p.goto(BASE + '/pops'); await p.waitForSelector('tbody tr td >> text=POP da empresa inativa')
-  check((await p.locator('tbody').innerText()).includes('Empresa Inativa · Atendimento'), 'Master: setor exibido como "Empresa · Setor"')
+  await p.goto(BASE + '/pops'); await p.waitForSelector('text=Selecione a empresa-cliente que deseja acompanhar')
+  check((await p.locator('table').count()) === 0, 'Master sem empresa escolhida: pede a seleção e não mistura empresas')
+  await p.selectOption('#working-company', { label: 'Empresa Inativa (inativa)' })
+  await p.waitForSelector('tbody tr td >> text=POP da empresa inativa')
+  const masterRows = await p.locator('tbody tr').allInnerTexts()
+  check(masterRows.length === 1 && masterRows[0].includes('Atendimento'), 'Master: vê os POPs da empresa escolhida', masterRows.join(' / '))
+  await p.reload(); await p.waitForSelector('tbody tr td >> text=POP da empresa inativa')
+  check((await p.locator('#working-company option:checked').innerText()) === 'Empresa Inativa (inativa)', 'Master: escolha mantida ao recarregar a página')
 
   // 10. celular
   const m = await (await b.newContext({ viewport: { width: 390, height: 800 } })).newPage()
   await login(m, 'master@ott.test'); await m.waitForURL('**/master/companies')
-  await m.goto(BASE + '/pops'); await m.waitForSelector('tbody tr')
-  await m.click('button:text-is("Enviar POP")'); await m.waitForSelector('[role=dialog]')
+  await m.goto(BASE + '/pops'); await m.selectOption('#working-company', { label: 'Promed' }); await m.waitForSelector('text=Nenhum POP enviado')
+  await m.locator('button:text-is("Enviar POP")').first().click(); await m.waitForSelector('[role=dialog]')
   const sw = await m.evaluate(() => document.documentElement.scrollWidth)
   check(sw <= 390, 'celular: sem rolagem horizontal, janela de envio cabe na tela', String(sw))
   await m.screenshot({ path: OUT + '/pops-mobile-dialog.png' })

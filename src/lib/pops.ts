@@ -9,26 +9,18 @@ export const ACCEPT_ATTR = ALLOWED_EXTENSIONS.map((e) => '.' + e).join(',')
 export type Sector = { id: string; name: string; company_id: string; label: string }
 export type Pop = { id: string; title: string; sector_id: string; storage_path: string; created_at: string }
 
-/** Setores visíveis (RLS). Para o Master, o rótulo inclui a empresa. */
-export async function listSectors(isMaster: boolean): Promise<Sector[]> {
-  const supabase = requireSupabase()
-  const { data, error } = await supabase.from('sectors').select('id, name, company_id').order('name')
+/** Setores da empresa em escopo (o RLS garante que ela é acessível). */
+export async function listSectors(companyId: string): Promise<Sector[]> {
+  const { data, error } = await requireSupabase().from('sectors').select('id, name, company_id').eq('company_id', companyId).order('name')
   if (error) throw error
-  let companyName = new Map<string, string>()
-  if (isMaster && data.length) {
-    const res = await supabase.from('companies').select('id, name')
-    if (res.error) throw res.error
-    companyName = new Map(res.data.map((c) => [c.id, c.name]))
-  }
-  return data
-    .map((s) => ({ ...s, label: isMaster ? `${companyName.get(s.company_id) ?? '—'} · ${s.name}` : s.name }))
-    .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'))
+  return data.map((s) => ({ ...s, label: s.name }))
 }
 
-export async function listPops(): Promise<Pop[]> {
+export async function listPops(companyId: string): Promise<Pop[]> {
   const { data, error } = await requireSupabase()
     .from('pops')
     .select('id, title, sector_id, storage_path, created_at')
+    .eq('company_id', companyId)
     .order('created_at', { ascending: false })
   if (error) throw error
   return data

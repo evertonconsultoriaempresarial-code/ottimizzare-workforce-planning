@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { roleLabel } from '../lib/roles'
 import { navByRole } from '../routes/nav'
+import { WorkingCompanyProvider } from '../lib/workingCompany'
 
 /** Layout base das áreas logadas: menu lateral por papel + barra superior. */
 export default function AppLayout() {
@@ -84,7 +85,9 @@ export default function AppLayout() {
           </button>
         </header>
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <Outlet />
+          <WorkingCompanyProvider>
+            <Outlet />
+          </WorkingCompanyProvider>
         </main>
       </div>
     </div>
