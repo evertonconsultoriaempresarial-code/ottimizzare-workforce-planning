@@ -6,6 +6,7 @@ import Placeholder from './pages/Placeholder'
 import ConnectionStatus from './pages/ConnectionStatus'
 import CompaniesList from './pages/master/CompaniesList'
 import CompanyNew from './pages/master/CompanyNew'
+import Pops from './pages/Pops'
 import { HomeRedirect, RequireAuth, RequireRole } from './routes/guards'
 
 // Rotas literais de docs/ESTRUTURA.md §4 / docs/PAGINAS.md.
@@ -31,7 +32,7 @@ export default function App() {
           <Route path="/sectors" element={<Placeholder title="Setores" description="Setores e horas produtivas diárias." />} />
           <Route path="/employees" element={<Placeholder title="Colaboradores" description="Colaboradores por setor e tarefas mapeadas." />} />
           <Route path="/conveniadas" element={<Placeholder title="Conveniadas" description="Contratos ativos e permanentes." />} />
-          <Route path="/pops" element={<Placeholder title="POPs" description="Procedimentos Operacionais Padrão por setor." />} />
+          <Route path="/pops" element={<Pops />} />
           <Route path="/indicators" element={<Placeholder title="Indicadores OTZ" description="Os cinco indicadores da metodologia OTZ por setor." />} />
           <Route path="/ai-analysis" element={<Placeholder title="Análise da IA" description="Diagnóstico e sugestões de redistribuição geradas pela IA." />} />
           <Route path="*" element={<NotFound />} />

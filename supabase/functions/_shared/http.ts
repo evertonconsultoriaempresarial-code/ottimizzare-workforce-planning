@@ -18,3 +18,8 @@ export function json(status: number, body: unknown): Response {
 export function fail(status: number, error: string, message: string, extra: Record<string, unknown> = {}): Response {
   return json(status, { error, message, ...extra })
 }
+
+/** Extrai o token do header Authorization ("Bearer <jwt>"). */
+export function bearerToken(authorization: string): string {
+  return authorization.replace(/^Bearer\s+/i, '')
+}

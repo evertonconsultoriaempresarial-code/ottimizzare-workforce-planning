@@ -78,6 +78,10 @@ npx supabase link --project-ref <seu-ref>
 npx supabase functions deploy create-company-client
 ```
 
+```bash
+npx supabase functions deploy upload-pop
+```
+
 As variáveis `SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY` são injetadas
 automaticamente pelo Supabase nas Edge Functions — não é preciso configurá-las.
 
@@ -98,6 +102,7 @@ src/lib/roles.ts        papéis, painel inicial de cada um e área permitida
 src/routes/             guards (RequireAuth, RequireRole) e menu por papel
 src/components/         layout base (menu lateral + barra superior)
 src/lib/companies.ts    listagem de empresas e chamada à create-company-client
+src/lib/pops.ts         setores/POPs, upload com progresso (upload-pop), download e exclusão
 src/pages/              /login, master/ (empresas) e placeholders das demais telas
 tests/e2e/              teste E2E do login com Supabase simulado
 scripts/                check-supabase (conexão) e check-bundle (vazamento de chaves)

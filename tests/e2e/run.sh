@@ -10,3 +10,4 @@ for _ in $(seq 1 30); do curl -s -o /dev/null http://localhost:5174 && break; sl
 export E2E_ANON=$ANON
 node tests/e2e/login.e2e.cjs "${1:-}"
 node tests/e2e/companies.e2e.cjs "${1:-}"
+node tests/e2e/pops.e2e.cjs "${1:-}"

@@ -10,6 +10,7 @@
 import http from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { createHandler } from '../../supabase/functions/create-company-client/handler.ts'
+import { createHandler as createUploadPopHandler } from '../../supabase/functions/upload-pop/handler.ts'
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
 const jwt = (p) => `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64(p)}.sig`
@@ -19,7 +20,7 @@ const PORT = Number(process.env.MOCK_PORT ?? 54321)
 
 // ---------------------------------------------------------------- estado
 // falhas simuladas, ligadas pelo teste via POST /__flags
-const flags = { failProfileFor: '', failCompaniesList: false }
+const flags = { failProfileFor: '', failCompaniesList: false, failUpload: false, noSectors: false }
 const companies = new Map() // id -> { id, name, client_type, is_master, active, created_at }
 const users = new Map() // id -> { id, email, password }
 const profiles = new Map() // id -> { id, company_id, role, full_name, email }
@@ -39,6 +40,26 @@ addUser('bbbbbbbb-0000-0000-0000-000000000000', 'gestor@promed.test', { company_
 addUser('dddddddd-0000-0000-0000-000000000000', 'inativa@x.test', { company_id: 'd0000000-0000-0000-0000-00000000000d', role: 'company_manager', full_name: 'Dora' })
 addUser('eeeeeeee-0000-0000-0000-000000000000', 'semperfil@x.test', null)
 
+const sectors = new Map() // id -> { id, company_id, name }
+const pops = new Map() // id -> { id, company_id, sector_id, title, storage_path, created_at }
+const objects = new Map() // "pops/<path>" -> { data: Buffer, contentType }
+const PROMED = 'b0000000-0000-0000-0000-00000000000b'
+const INATIVA = 'd0000000-0000-0000-0000-00000000000d'
+for (const [id, company_id, name] of [
+  ['5b000000-0000-0000-0000-00000000000b', PROMED, 'Medicina do Trabalho'],
+  ['5b000000-0000-0000-0000-0000000000b2', PROMED, 'Administrativo'],
+  ['5d000000-0000-0000-0000-00000000000d', INATIVA, 'Atendimento'],
+]) sectors.set(id, { id, company_id, name })
+function addPop(sector_id, title, file, created_at) {
+  const sec = sectors.get(sector_id)
+  const storage_path = `${sec.company_id}/${sector_id}/0000aaaa-${file}`
+  const id = randomUUID()
+  pops.set(id, { id, company_id: sec.company_id, sector_id, title, storage_path, created_at })
+  objects.set(storage_path, { data: Buffer.from(`conteudo de ${file}`), contentType: 'application/pdf' })
+}
+addPop('5b000000-0000-0000-0000-00000000000b', 'POP - Emissão de ASO', 'pop-aso.pdf', '2026-11-01T13:00:00Z')
+addPop('5d000000-0000-0000-0000-00000000000d', 'POP da empresa inativa', 'pop-inativa.pdf', '2026-11-02T13:00:00Z')
+
 // ---------------------------------------------------------------- "RLS"
 const ownCompany = (caller) => (caller && profiles.get(caller.id) ? companies.get(profiles.get(caller.id).company_id) : null)
 const isMaster = (caller) => {
@@ -50,6 +71,16 @@ const canSeeCompany = (caller, c) => {
   if (!own || !own.active) return false
   return isMaster(caller) || c.id === own.id
 }
+
+const canSeeCompanyId = (caller, id) => Boolean(companies.get(id) && canSeeCompany(caller, companies.get(id)))
+const visibleSectors = (caller) => (flags.noSectors ? [] : [...sectors.values()].filter((x) => canSeeCompanyId(caller, x.company_id)))
+// policy do bucket: <company_id>/<sector_id>/<arquivo>, setor da mesma empresa
+const canWriteObject = (caller, path) => {
+  const parts = path.split('/')
+  if (parts.length !== 3 || !canSeeCompanyId(caller, parts[0])) return false
+  return sectors.get(parts[1])?.company_id === parts[0]
+}
+const canReadObject = (caller, path) => canSeeCompanyId(caller, path.split('/')[0])
 
 // ---------------------------------------------------------------- Auth
 const userObj = (u) => ({ id: u.id, aud: 'authenticated', role: 'authenticated', email: u.email, app_metadata: { provider: 'email' }, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' })
@@ -100,6 +131,33 @@ const createCompanyClient = createHandler({
   log: (m, e) => fnLog.push(`${m} ${e ?? ''}`),
 })
 
+const uploadPop = createUploadPopHandler({
+  async getCaller(authorization) {
+    const c = callerFromAuth(authorization)
+    return c ? { userId: c.id } : null
+  },
+  async findSector(authorization, id) {
+    const sec = visibleSectors(callerFromAuth(authorization)).find((x) => x.id === id)
+    return sec ? { id: sec.id, company_id: sec.company_id } : null
+  },
+  async uploadObject(authorization, path, data, contentType) {
+    if (flags.failUpload) throw new Error('falha simulada no Storage')
+    if (!canWriteObject(callerFromAuth(authorization), path)) throw new Error('new row violates row-level security policy')
+    objects.set(path, { data: Buffer.from(data), contentType })
+  },
+  async removeObject(_a, path) {
+    objects.delete(path)
+  },
+  async insertPop(authorization, row) {
+    if (!canSeeCompanyId(callerFromAuth(authorization), row.company_id)) throw new Error('rls')
+    const pop = { id: randomUUID(), created_at: new Date().toISOString(), ...row }
+    pops.set(pop.id, pop)
+    const { company_id: _, ...out } = pop
+    return out
+  },
+  log: (m, e) => fnLog.push(`upload-pop: ${m} ${e ?? ''}`),
+})
+
 // ---------------------------------------------------------------- HTTP
 const eq = (u, k) => (u.searchParams.get(k) || '').replace(/^eq\./, '')
 
@@ -110,8 +168,10 @@ http
       res.writeHead(204, cors)
       return res.end()
     }
-    let body = ''
-    for await (const c of req) body += c
+    const chunks = []
+    for await (const c of req) chunks.push(c)
+    const rawBody = Buffer.concat(chunks)
+    const body = rawBody.toString('utf8')
     const u = new URL(req.url, 'http://x')
     const send = (s, b) => {
       res.writeHead(s, { ...cors, 'Content-Type': 'application/json' })
@@ -119,10 +179,27 @@ http
     }
     // inspeção/controle para o teste E2E (não existem no Supabase)
     if (u.pathname === '/__state')
-      return send(200, { companies: [...companies.values()].map((c) => c.name), users: [...users.values()].map((x) => x.email), profiles: profiles.size, fnLog })
+      return send(200, {
+        companies: [...companies.values()].map((c) => c.name),
+        users: [...users.values()].map((x) => x.email),
+        profiles: profiles.size,
+        pops: [...pops.values()].map((x) => ({ title: x.title, storage_path: x.storage_path })),
+        objects: [...objects.keys()],
+        fnLog,
+      })
     if (u.pathname === '/__flags' && req.method === 'POST') {
       Object.assign(flags, JSON.parse(body || '{}'))
       return send(200, flags)
+    }
+
+    // Link assinado (GET): como no Supabase, o token da URL é a autorização — sem apikey
+    if (req.method === 'GET' && u.pathname.startsWith('/storage/v1/object/sign/pops/') && u.searchParams.get('token')?.startsWith('tok-')) {
+      const path = decodeURIComponent(u.pathname.slice('/storage/v1/object/sign/pops/'.length))
+      const obj = objects.get(path)
+      if (!obj) return send(404, { message: 'not found' })
+      const download = u.searchParams.get('download')
+      res.writeHead(200, { ...cors, 'Content-Type': obj.contentType, ...(download !== null ? { 'Content-Disposition': `attachment; filename="${download || path.split('/').pop()}"` } : {}) })
+      return res.end(obj.data)
     }
 
     if (req.headers.apikey !== ANON) return send(401, { message: 'Invalid API key' })
@@ -153,8 +230,41 @@ http
       return send(200, rows)
     }
     if (u.pathname === '/rest/v1/sector_indicators') return send(200, [])
+    if (u.pathname === '/rest/v1/sectors') {
+      let rows = visibleSectors(caller)
+      if (u.searchParams.has('id')) rows = rows.filter((x) => x.id === eq(u, 'id'))
+      return send(200, rows.sort((a, b) => a.name.localeCompare(b.name)))
+    }
+    if (u.pathname === '/rest/v1/pops') {
+      const vis = [...pops.values()].filter((x) => canSeeCompanyId(caller, x.company_id))
+      if (req.method === 'DELETE') {
+        const target = vis.find((x) => x.id === eq(u, 'id'))
+        if (target) pops.delete(target.id)
+        return send(204)
+      }
+      return send(200, vis.sort((a, b) => b.created_at.localeCompare(a.created_at)).map(({ company_id: _, ...x }) => x))
+    }
+
+    // Storage
+    if (u.pathname.startsWith('/storage/v1/object/sign/pops/')) {
+      const path = decodeURIComponent(u.pathname.slice('/storage/v1/object/sign/pops/'.length))
+      if (req.method === 'POST') {
+        if (!canReadObject(caller, path) || !objects.has(path)) return send(400, { statusCode: '404', error: 'not_found', message: 'Object not found' })
+        return send(200, { signedURL: `/object/sign/pops/${encodeURI(path)}?token=tok-${caller.id}` })
+      }
+    }
+    if (u.pathname === '/storage/v1/object/pops' && req.method === 'DELETE') {
+      const { prefixes = [] } = JSON.parse(body || '{}')
+      const removed = prefixes.filter((pth) => canReadObject(caller, pth) && objects.delete(pth))
+      return send(200, removed.map((name) => ({ name })))
+    }
 
     // Edge Functions
+    if (u.pathname === '/functions/v1/upload-pop') {
+      const r = await uploadPop(new Request('http://fn/upload-pop', { method: req.method, headers: req.headers, body: req.method === 'POST' ? rawBody : undefined }))
+      res.writeHead(r.status, { ...cors, 'Content-Type': 'application/json' })
+      return res.end(await r.text())
+    }
     if (u.pathname === '/functions/v1/create-company-client') {
       const r = await createCompanyClient(
         new Request('http://fn/create-company-client', { method: req.method, headers: req.headers, body: req.method === 'POST' ? body : undefined }),

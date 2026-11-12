@@ -428,3 +428,6 @@ enabled = true
 [functions.create-company-client]
 # O gateway exige um JWT válido; o handler ainda confere is_master() (RS-03)
 verify_jwt = true
+
+[functions.upload-pop]
+verify_jwt = true
