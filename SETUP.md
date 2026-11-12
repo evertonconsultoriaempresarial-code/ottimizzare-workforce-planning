@@ -94,6 +94,8 @@ db/schemas.sql          DDL do banco: 8 tabelas, índices, CHECKs, helpers e pol
 db/verify.sql           checklist de tabelas, índices, CHECKs, functions, policies e triggers (tudo ok = true)
 db/tests/rls_test.sql   teste de isolamento multi-tenant; roda em transação com rollback (não deixa dados)
 db/tests/storage_test.sql teste do bucket privado pops (pastas company_id/sector_id/); também com rollback
+db/tests/indicators_test.sql teste das RPCs dos indicadores OTZ (fórmulas, faixas, pré-condições, autorização)
+docs/OTZ_CALCULO.md     fórmulas e PARÂMETROS a calibrar (horas por tarefa, faixas de status)
 src/lib/env.ts          leitura/validação das variáveis públicas
 src/lib/supabase.ts     cliente Supabase único (anon key)
 src/lib/connection.ts   checagens de conexão usadas pela página /status
@@ -107,6 +109,7 @@ src/lib/sectors.ts, employees.ts, conveniadas.ts   cadastros do Gestor (via RLS)
 src/lib/workingCompany.tsx  empresa em escopo: a do Gestor ou a escolhida pelo Master
 src/lib/db.ts           paginação (fetchAll), erros amigáveis, update/delete sem linhas afetadas
 src/components/ui.tsx   componentes compartilhados (tabela, diálogo, avisos, estados)
+src/lib/indicators.ts   leitura dos snapshots e chamadas às RPCs calculate_*
 src/pages/              /login, master/ (empresas) e placeholders das demais telas
 tests/e2e/              teste E2E do login com Supabase simulado
 scripts/                check-supabase (conexão) e check-bundle (vazamento de chaves)

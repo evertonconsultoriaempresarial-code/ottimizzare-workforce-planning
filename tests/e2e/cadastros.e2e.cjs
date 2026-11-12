@@ -62,7 +62,7 @@ const api = (p, method, path, body) =>
   await go(p, 'Setores', '/sectors'); await p.waitForSelector('tbody tr td >> text=Administrativo')
   check((await col(p, 1)).join('|') === 'Administrativo|Medicina do Trabalho', 'setores: só os da Promed, em ordem alfabética', (await col(p, 1)).join('|'))
   const med = await rowOf(p, 'Medicina do Trabalho').innerText()
-  check(/8 h\s+2\s+0/.test(med), 'setores: horas, nº de colaboradores e nº de POPs', med)
+  check(/8 h\s+2\s+1/.test(med), 'setores: horas, nº de colaboradores e nº de POPs (8 h, 2, 1)', med)
   check(await rowOf(p, 'Medicina do Trabalho').locator('button:text-is("Excluir")').isDisabled(), 'setores: "Excluir" bloqueado em setor com colaboradores')
   await p.click('button:text-is("Novo setor")'); await dialog(p).waitFor()
   const create = dialog(p).locator('button[type=submit]')

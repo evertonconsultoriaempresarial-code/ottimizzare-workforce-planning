@@ -20,7 +20,7 @@ const PORT = Number(process.env.MOCK_PORT ?? 54321)
 
 // ---------------------------------------------------------------- estado
 // falhas simuladas, ligadas pelo teste via POST /__flags
-const flags = { failProfileFor: '', failCompaniesList: false, failUpload: false, noSectors: false, failWrites: false }
+const flags = { failProfileFor: '', failCompaniesList: false, failUpload: false, noSectors: false, failWrites: false, failRpc: false }
 const companies = new Map() // id -> { id, name, client_type, is_master, active, created_at }
 const users = new Map() // id -> { id, email, password }
 const profiles = new Map() // id -> { id, company_id, role, full_name, email }
@@ -183,7 +183,8 @@ const uploadPop = createUploadPopHandler({
 // Espelha o db/schemas.sql: RLS (empresa do usuário ou Master), CHECKs, FKs
 // compostas (setor da mesma empresa), FK restrict em sectors e o trigger
 // protect_company_columns. Erros no formato do PostgREST ({ code, message }).
-const TABLES = { companies, sectors, employees, conveniadas, pops, sector_indicators: new Map() }
+const indicators = new Map() // sector_indicators
+const TABLES = { companies, sectors, employees, conveniadas, pops, sector_indicators: indicators }
 const pgError = (status, code, message) => ({ status, body: { code, message, details: null, hint: null } })
 const companyOf = (table, row) => (table === 'companies' ? row.id : row.company_id)
 const sameCompanySector = (row) => sectors.get(row.sector_id)?.company_id === row.company_id
@@ -214,6 +215,12 @@ function restTable(table, req, u, caller, body) {
   }
   const wantsRows = (req.headers.prefer || '').includes('return=representation')
   if (flags.failWrites && req.method !== 'GET' && req.method !== 'HEAD') return pgError(500, 'XX000', 'falha simulada')
+
+  if (req.method === 'HEAD') {
+    // select(..., { count: 'exact', head: true }) → só o total no Content-Range
+    const n = [...store.values()].filter(visible).filter(matches).length
+    return { status: 200, headers: { 'Content-Range': `*/${n}` } }
+  }
 
   if (req.method === 'GET') {
     if (table === 'companies' && flags.failCompaniesList && !u.searchParams.has('id')) return { status: 500, body: { message: 'falha simulada' } }
@@ -277,6 +284,68 @@ function restTable(table, req, u, caller, body) {
     return wantsRows ? { status: 200, body: targets.map(project) } : { status: 204 }
   }
   return { status: 405, body: { message: 'method not allowed' } }
+}
+
+// ---------------------------------------------------------------- RPCs OTZ
+// Espelho em JS de calculate_sector_indicators / calculate_company_indicators
+// (db/schemas.sql §7). A fonte de verdade é o SQL, testado em db/tests/indicators_test.sql.
+const OTZ = { hoursPerTask: 0.5, overloadAbove: 1.0, idleBelow: 0.7 }
+const activeCompanyIdOf = (caller) => (ownCompany(caller)?.active ? ownCompany(caller).id : null)
+class RpcError extends Error {
+  constructor(status, code, message, details = null) {
+    super(message)
+    Object.assign(this, { status, code, details })
+  }
+}
+function calcSector(caller, sectorId) {
+  const sec = sectors.get(sectorId)
+  if (!sec) throw new RpcError(400, 'P0002', 'Setor não encontrado')
+  if (!(isMaster(caller) || activeCompanyIdOf(caller) === sec.company_id)) throw new RpcError(403, '42501', 'Sem permissão para calcular indicadores deste setor')
+  const emps = [...employees.values()].filter((e) => e.sector_id === sectorId)
+  const tasks = emps.reduce((t, e) => t + e.tasks_per_employee, 0)
+  const nPops = [...pops.values()].filter((x) => x.sector_id === sectorId).length
+  const clients = [...conveniadas.values()].filter((c) => c.company_id === sec.company_id && c.active).length
+  const missing = []
+  if (clients === 0) missing.push('conveniadas ativas')
+  if (emps.length === 0) missing.push('colaboradores')
+  if (emps.length > 0 && tasks === 0) missing.push('tarefas dos colaboradores')
+  if (nPops === 0) missing.push('POPs')
+  if (!(Number(sec.daily_productive_hours) > 0)) missing.push('horas produtivas')
+  if (missing.length) throw new RpcError(400, 'OTZ01', `Complete os cadastros do setor antes de calcular: ${missing.join(', ')}`, missing.join(','))
+  const occ = (tasks * OTZ.hoursPerTask) / Number(sec.daily_productive_hours)
+  const row = {
+    id: randomUUID(), company_id: sec.company_id, sector_id: sec.id,
+    clients_per_employee: Math.round((clients / emps.length) * 100) / 100,
+    operational_load: tasks, documental_complexity: nPops,
+    available_productive_hours: Number(sec.daily_productive_hours),
+    occupancy_index: Math.round(occ * 10000) / 10000,
+    status: occ > OTZ.overloadAbove ? 'overload' : occ < OTZ.idleBelow ? 'idle' : 'balanced',
+    // garante ordem estável mesmo com cálculos no mesmo milissegundo
+    calculated_at: new Date(Date.now() + indicators.size).toISOString(),
+  }
+  indicators.set(row.id, row)
+  return row
+}
+function rpc(name, caller, args) {
+  if (flags.failRpc) throw new RpcError(500, 'XX000', 'falha simulada')
+  if (!caller) throw new RpcError(401, '42501', 'permission denied')
+  if (name === 'calculate_sector_indicators') return calcSector(caller, args.p_sector_id)
+  if (name === 'calculate_company_indicators') {
+    if (!(isMaster(caller) || activeCompanyIdOf(caller) === args.p_company_id)) throw new RpcError(403, '42501', 'Sem permissão para calcular indicadores desta empresa')
+    let calculated = 0
+    const skipped = []
+    for (const sec of [...sectors.values()].filter((x) => x.company_id === args.p_company_id).sort((a, b) => a.name.localeCompare(b.name))) {
+      try {
+        calcSector(caller, sec.id)
+        calculated++
+      } catch (e) {
+        if (e.code !== 'OTZ01') throw e
+        skipped.push({ sector_id: sec.id, name: sec.name, missing: e.details.split(',') })
+      }
+    }
+    return { calculated, skipped }
+  }
+  throw new RpcError(404, 'PGRST202', 'function not found')
 }
 
 // ---------------------------------------------------------------- HTTP
@@ -345,6 +414,13 @@ http
       const p = caller && profiles.get(caller.id)
       // regra: o usuário sempre lê o próprio profile
       return send(200, p && eq(u, 'id') === caller.id ? [p] : [])
+    }
+    if (u.pathname.startsWith('/rest/v1/rpc/')) {
+      try {
+        return send(200, rpc(u.pathname.slice('/rest/v1/rpc/'.length), caller, JSON.parse(body || '{}')))
+      } catch (e) {
+        return send(e.status ?? 500, { code: e.code, message: e.message, details: e.details ?? null, hint: null })
+      }
     }
     if (u.pathname.startsWith('/rest/v1/') && TABLES[u.pathname.slice(9)]) {
       const r = restTable(u.pathname.slice(9), req, u, caller, body)

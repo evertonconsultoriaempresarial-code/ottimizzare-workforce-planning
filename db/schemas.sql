@@ -18,7 +18,10 @@
 --   6. bucket privado "pops" no Storage com policies por pasta
 --      company_id/sector_id/. Teste: db/tests/storage_test.sql
 --
--- Ainda NÃO contém: trigger set_profile_on_signup e as RPCs calculate_* (Fase 2).
+--   7. RPCs calculate_sector_indicators / calculate_company_indicators
+--      (fórmulas e parâmetros em docs/OTZ_CALCULO.md). Teste: db/tests/indicators_test.sql
+--
+-- Ainda NÃO contém: trigger set_profile_on_signup.
 -- =============================================================================
 
 begin;
@@ -447,5 +450,135 @@ create policy pops_storage_update on storage.objects for update to authenticated
         and s.id::text         = (storage.foldername(objects.name))[2]
     )
   );
+
+-- -----------------------------------------------------------------------------
+-- 7. Indicadores OTZ (docs/FUNCTIONS.md, PRS RS-10 a RS-13)
+--
+-- SECURITY DEFINER porque gravam em sector_indicators, onde o app não tem
+-- INSERT (RS-19). A autorização é feita explicitamente no início de cada uma:
+-- empresa do chamador (current_company_id()) ou Master (is_master()).
+--
+-- PARÂMETROS DA METODOLOGIA (suposições — calibrar com a OTTIMIZZARE, ver
+-- docs/OTZ_CALCULO.md): horas por tarefa e faixas do índice de ocupação.
+-- -----------------------------------------------------------------------------
+
+create or replace function public.calculate_sector_indicators(p_sector_id uuid)
+returns public.sector_indicators
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  -- ===== parâmetros OTZ (ajustar aqui) =====
+  c_hours_per_task   constant numeric := 0.5;   -- horas de trabalho por tarefa mapeada, por dia
+  c_overload_above   constant numeric := 1.00;  -- ocupação > 100% → sobrecarga
+  c_idle_below       constant numeric := 0.70;  -- ocupação < 70%  → ociosidade
+  -- =========================================
+  v_sector     public.sectors;
+  v_employees  integer;
+  v_tasks      integer;
+  v_pops       integer;
+  v_clients    integer;
+  v_demand     numeric;
+  v_occupancy  numeric;
+  v_missing    text[] := '{}';
+  v_row        public.sector_indicators;
+begin
+  select * into v_sector from public.sectors where id = p_sector_id;
+  if not found then
+    raise exception 'Setor não encontrado' using errcode = 'P0002';
+  end if;
+
+  -- Autorização: setor da empresa do chamador, ou Master
+  -- coalesce: current_company_id() é NULL para quem não tem empresa ativa, e
+  -- "x = NULL" é NULL — sem o coalesce o IF não bloquearia (falha encontrada no teste)
+  if not (public.is_master() or coalesce(v_sector.company_id = public.current_company_id(), false)) then
+    raise exception 'Sem permissão para calcular indicadores deste setor' using errcode = '42501';
+  end if;
+
+  select count(*), coalesce(sum(e.tasks_per_employee), 0)
+    into v_employees, v_tasks
+    from public.employees e where e.sector_id = p_sector_id;
+  select count(*) into v_pops from public.pops p where p.sector_id = p_sector_id;
+  -- conveniadas ATIVAS da empresa (RS-08): contratos permanentes, não pessoas/mês
+  select count(*) into v_clients from public.conveniadas c where c.company_id = v_sector.company_id and c.active;
+
+  -- Pré-condição (PROCESSO): dados-base do setor preenchidos
+  if v_clients = 0 then v_missing := v_missing || 'conveniadas ativas'::text; end if;
+  if v_employees = 0 then v_missing := v_missing || 'colaboradores'::text; end if;
+  if v_employees > 0 and v_tasks = 0 then v_missing := v_missing || 'tarefas dos colaboradores'::text; end if;
+  if v_pops = 0 then v_missing := v_missing || 'POPs'::text; end if;
+  if v_sector.daily_productive_hours <= 0 then v_missing := v_missing || 'horas produtivas'::text; end if;
+  if cardinality(v_missing) > 0 then
+    raise exception 'Complete os cadastros do setor antes de calcular: %', array_to_string(v_missing, ', ')
+      using errcode = 'OTZ01', detail = array_to_string(v_missing, ',');
+  end if;
+
+  -- Os 5 indicadores
+  v_demand    := v_tasks * c_hours_per_task;                       -- demanda operacional (h/dia)
+  v_occupancy := v_demand / v_sector.daily_productive_hours;        -- demanda ÷ capacidade instalada
+
+  insert into public.sector_indicators (
+    company_id, sector_id, clients_per_employee, operational_load, documental_complexity,
+    available_productive_hours, occupancy_index, status
+  ) values (
+    v_sector.company_id,
+    v_sector.id,
+    round(v_clients::numeric / nullif(v_employees, 0), 2),           -- RS-11: nunca divide por zero
+    v_tasks,
+    v_pops,
+    v_sector.daily_productive_hours,                                  -- RS-10
+    round(v_occupancy, 4),
+    case
+      when v_occupancy > c_overload_above then 'overload'
+      when v_occupancy < c_idle_below then 'idle'
+      else 'balanced'
+    end
+  )
+  returning * into v_row;
+  return v_row;
+end
+$$;
+
+-- Recalcula todos os setores da empresa. Setores sem dados-base são pulados e
+-- listados no retorno (RS-12): { calculated, skipped: [{ sector_id, name, missing }] }
+create or replace function public.calculate_company_indicators(p_company_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_sector     record;
+  v_calculated integer := 0;
+  v_skipped    jsonb := '[]'::jsonb;
+  v_detail     text;
+begin
+  if not (public.is_master() or coalesce(p_company_id = public.current_company_id(), false)) then
+    raise exception 'Sem permissão para calcular indicadores desta empresa' using errcode = '42501';
+  end if;
+
+  for v_sector in select id, name from public.sectors where company_id = p_company_id order by name loop
+    begin
+      perform public.calculate_sector_indicators(v_sector.id);
+      v_calculated := v_calculated + 1;
+    exception when sqlstate 'OTZ01' then
+      get stacked diagnostics v_detail = pg_exception_detail;
+      v_skipped := v_skipped || jsonb_build_object(
+        'sector_id', v_sector.id, 'name', v_sector.name, 'missing', string_to_array(v_detail, ','));
+    end;
+  end loop;
+
+  return jsonb_build_object('calculated', v_calculated, 'skipped', v_skipped);
+end
+$$;
+
+comment on function public.calculate_sector_indicators(uuid) is 'Calcula os 5 indicadores OTZ do setor e grava um snapshot (docs/FUNCTIONS.md, docs/OTZ_CALCULO.md).';
+comment on function public.calculate_company_indicators(uuid) is 'Recalcula os indicadores OTZ de todos os setores da empresa (docs/FUNCTIONS.md).';
+
+revoke execute on function public.calculate_sector_indicators(uuid)  from public, anon;
+revoke execute on function public.calculate_company_indicators(uuid) from public, anon;
+grant  execute on function public.calculate_sector_indicators(uuid)  to authenticated, service_role;
+grant  execute on function public.calculate_company_indicators(uuid) to authenticated, service_role;
 
 commit;

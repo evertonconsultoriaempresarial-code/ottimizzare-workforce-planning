@@ -11,6 +11,7 @@ import CompanyProfile from './pages/CompanyProfile'
 import Sectors from './pages/Sectors'
 import Employees from './pages/Employees'
 import Conveniadas from './pages/Conveniadas'
+import Indicators from './pages/Indicators'
 import { HomeRedirect, RequireAuth, RequireRole } from './routes/guards'
 
 // Rotas literais de docs/ESTRUTURA.md §4 / docs/PAGINAS.md.
@@ -37,7 +38,7 @@ export default function App() {
           <Route path="/employees" element={<Employees />} />
           <Route path="/conveniadas" element={<Conveniadas />} />
           <Route path="/pops" element={<Pops />} />
-          <Route path="/indicators" element={<Placeholder title="Indicadores OTZ" description="Os cinco indicadores da metodologia OTZ por setor." />} />
+          <Route path="/indicators" element={<Indicators />} />
           <Route path="/ai-analysis" element={<Placeholder title="Análise da IA" description="Diagnóstico e sugestões de redistribuição geradas pela IA." />} />
           <Route path="*" element={<NotFound />} />
         </Route>

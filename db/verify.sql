@@ -17,7 +17,7 @@ expected_checks(name, must_contain) as (
          ('profiles_role_check',             array['master', 'company_manager']),
          ('sector_indicators_status_check',  array['overload', 'balanced', 'idle'])
 ),
-expected_functions(name) as (values ('current_company_id'), ('is_master')),
+expected_functions(name) as (values ('current_company_id'), ('is_master'), ('calculate_sector_indicators'), ('calculate_company_indicators')),
 -- policies esperadas por tabela (docs/ESTRUTURA.md §2)
 expected_policies(tbl, cmds) as (
   values ('companies', 'DELETE,INSERT,SELECT,UPDATE'), ('profiles', 'DELETE,INSERT,SELECT,UPDATE'),
