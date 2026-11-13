@@ -89,7 +89,7 @@ export default function CompanyDetail() {
   const c = company.data
   return (
     <section>
-      <Link to="/master/companies" className="text-sm text-brand-500 hover:underline">
+      <Link to="/master/companies" className="inline-flex min-h-10 items-center text-sm text-brand-500 hover:underline">
         ← Empresas-clientes
       </Link>
 

@@ -12,7 +12,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export default function SectorsPage() {
   return (
     <section>
-      <CompanyScope>
+      <CompanyScope title="Setores">
         <Sectors />
       </CompanyScope>
     </section>

@@ -59,7 +59,7 @@ export default function CompanyNew() {
 
   return (
     <section className="max-w-2xl">
-      <Link to="/master/companies" className="text-sm text-brand-500 hover:underline">
+      <Link to="/master/companies" className="inline-flex min-h-10 items-center text-sm text-brand-500 hover:underline">
         ← Empresas-clientes
       </Link>
       <h1 className="mt-2 text-xl font-bold text-brand-900">Cadastrar empresa</h1>

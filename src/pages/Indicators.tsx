@@ -12,7 +12,7 @@ import { useWorkingCompany } from '../lib/workingCompany'
 export default function IndicatorsPage() {
   return (
     <section>
-      <CompanyScope>
+      <CompanyScope title="Indicadores OTZ">
         <Indicators />
       </CompanyScope>
     </section>
@@ -77,7 +77,7 @@ function Indicators() {
         </EmptyState>
       ) : (
         <>
-          <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-4">
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <SummaryCard label="Em sobrecarga" value={count('overload')} />
             <SummaryCard label="Em equilíbrio" value={count('balanced')} />
             <SummaryCard label="Em ociosidade" value={count('idle')} />

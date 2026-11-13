@@ -6,7 +6,7 @@ import { useWorkingCompany } from '../lib/workingCompany'
  * operação. Enquanto nenhuma empresa estiver escolhida, a tela não é exibida.
  * Para o Gestor: não mostra nada e renderiza a tela direto.
  */
-export function CompanyScope({ children }: { children: ReactNode }) {
+export function CompanyScope({ title, children }: { title?: string; children: ReactNode }) {
   const { isMaster, companyId, options, optionsError, reloadOptions, select } = useWorkingCompany()
   if (!isMaster) return <>{children}</>
 
@@ -43,9 +43,13 @@ export function CompanyScope({ children }: { children: ReactNode }) {
       {companyId ? (
         children
       ) : (
-        <p className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center text-sm text-slate-500">
-          Selecione a empresa-cliente que deseja acompanhar.
-        </p>
+        <>
+          {/* sem empresa escolhida a página ainda não renderiza; o título situa o Master */}
+          {title && <h1 className="mb-4 text-xl font-bold text-brand-900">{title}</h1>}
+          <p className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center text-sm text-slate-500">
+            Selecione a empresa-cliente que deseja acompanhar.
+          </p>
+        </>
       )}
     </>
   )

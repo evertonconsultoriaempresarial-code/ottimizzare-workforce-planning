@@ -1,4 +1,5 @@
 import { ErrorBanner } from '../../components/ui'
+import { useResponsiveTable } from '../../lib/useResponsiveTable'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { clientTypeLabel, listClientCompanies, type CompanyRow } from '../../lib/companies'
@@ -10,6 +11,7 @@ const dateFmt = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' })
 
 /** /master/companies — lista de empresas-clientes (docs/PAGINAS.md). */
 export default function CompaniesList() {
+  const tableRef = useResponsiveTable<HTMLTableElement>()
   const [rows, setRows] = useState<CompanyRow[] | null>(null)
   const [error, setError] = useState(false)
   const [query, setQuery] = useState('')
@@ -69,7 +71,7 @@ export default function CompaniesList() {
       )}
 
       {/* cards de resumo */}
-      <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
         <SummaryCard label="Total de empresas" value={summary?.total} />
         <SummaryCard label="Empresas ativas" value={summary?.active} />
         <SummaryCard label="Com setor em sobrecarga" value={summary?.overload} hint="último cálculo de indicadores" />
@@ -111,7 +113,7 @@ export default function CompaniesList() {
           </div>
 
           <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full min-w-[560px] text-left text-sm" aria-busy={!rows || undefined}>
+            <table ref={tableRef} className="rtable w-full min-w-[560px] text-left text-sm" aria-busy={!rows || undefined}>
               <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
                 <tr>
                   <th className="px-4 py-3">Nome</th>
@@ -178,7 +180,7 @@ export default function CompaniesList() {
 
 function SummaryCard({ label, value, hint }: { label: string; value: number | null | undefined; hint?: string }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4">
+    <div className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
       <p className="text-sm text-slate-600">{label}</p>
       {value === undefined ? (
         <div className="mt-2 h-7 w-12 animate-pulse rounded bg-slate-200" aria-hidden="true" />

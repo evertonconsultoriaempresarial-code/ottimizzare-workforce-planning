@@ -1,6 +1,7 @@
 // Componentes de indicadores OTZ compartilhados por /indicators, /dashboard e
 // /master/companies/:companyId.
 import { Spinner } from './Spinner'
+import { useResponsiveTable } from '../lib/useResponsiveTable'
 import { OTZ, statusLabel, type SectorIndicators, type Status } from '../lib/indicators'
 
 export const dt = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
@@ -41,10 +42,11 @@ export function SectorIndicatorsTable({
   running?: string | null
   onCalc?: (s: SectorIndicators) => void
 }) {
+  const tableRef = useResponsiveTable<HTMLTableElement>()
   const cols = onCalc ? 8 : 7
   return (
     <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-      <table className="w-full min-w-[900px] text-left text-sm" aria-busy={!sectors || undefined}>
+      <table ref={tableRef} className="rtable w-full min-w-[900px] text-left text-sm" aria-busy={!sectors || undefined}>
         <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
           <tr>
             <th className="px-4 py-3">Setor</th>
@@ -101,24 +103,24 @@ function SectorRow({ s, running, onCalc }: { s: SectorIndicators; running: strin
       <td className="px-4 py-3 text-right tabular-nums">{l?.documental_complexity ?? dash}</td>
       <td className="px-4 py-3 text-right tabular-nums">
         {l?.available_productive_hours !== null && l ? (
-          <>
-            {n2.format(l.available_productive_hours)} h
+          <span className="inline-flex flex-col items-end">
+            <span>{n2.format(l.available_productive_hours)} h</span>
             {slack !== null && (
               <span className={`block text-xs ${slack < 0 ? 'text-red-600' : 'text-slate-500'}`}>
                 {slack < 0 ? `déficit de ${n2.format(-slack)} h` : `folga de ${n2.format(slack)} h`}
               </span>
             )}
-          </>
+          </span>
         ) : (
           dash
         )}
       </td>
       <td className="px-4 py-3 text-right tabular-nums">
         {l?.occupancy_index !== null && l ? (
-          <>
-            {pct.format(l.occupancy_index)}
-            <OccupancyBar value={l.occupancy_index} status={l.status} className="mt-1 w-20 sm:ml-auto" />
-          </>
+          <span className="inline-flex flex-col items-end">
+            <span>{pct.format(l.occupancy_index)}</span>
+            <OccupancyBar value={l.occupancy_index} status={l.status} className="mt-1 w-20" />
+          </span>
         ) : (
           dash
         )}

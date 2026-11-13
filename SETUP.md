@@ -61,8 +61,11 @@ Lógica das Edge Functions (`handler.ts`) com dependências em memória.
 npm run test:e2e
 ```
 
-Login, menus e cadastro de empresas no navegador, contra um Supabase simulado
-(requer o pacote `playwright`). Os testes de banco ficam em `db/tests/` (rodar no SQL Editor).
+Fluxos no navegador contra um Supabase simulado que roda os handlers reais das
+Edge Functions (requer o pacote `playwright`): login, empresas, POPs, cadastros,
+indicadores, painéis, estados de carregando/vazio/erro, matriz de acesso por papel
+e auditoria de responsividade (360 a 1440 px). Os testes de banco ficam em
+`db/tests/` (rodar no SQL Editor).
 
 ## 5. Edge Functions (Supabase CLI)
 
@@ -126,6 +129,7 @@ src/lib/useIndicatorsCalc.tsx  ações de cálculo (empresa/setor) compartilhada
 src/lib/aiAnalyses.ts   histórico e pedido de análise da IA (generate-ai-analysis), mensagens de erro
 src/lib/useAiAnalysisRequest.tsx  espera longa da IA: tempo decorrido, progresso, erro com retry
 src/lib/fetchWithTimeout.ts  tempo limite das requisições (20 s; Edge Functions 60 s; IA 120 s)
+src/lib/useResponsiveTable.ts  tabelas viram cartões abaixo de 640 px (CSS .rtable em index.css)
 src/components/indicators.tsx  StatusBadge, OccupancyBar, tabela/legenda/painel de status (reuso)
 src/components/AiAnalysisCard.tsx  cartão da última análise (resumo ou completo)
 src/pages/              /login, master/ (empresas) e as telas do Gestor

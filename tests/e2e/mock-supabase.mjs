@@ -455,6 +455,16 @@ http
         objects: [...objects.keys()],
         fnLog,
       })
+    if (u.pathname === '/__company' && req.method === 'POST') {
+      const { id, active } = JSON.parse(body || '{}')
+      Object.assign(companies.get(id), { active })
+      return send(200, companies.get(id))
+    }
+    if (u.pathname === '/__profile' && req.method === 'POST') {
+      const { id, role } = JSON.parse(body || '{}')
+      Object.assign(profiles.get(id), { role })
+      return send(200, profiles.get(id))
+    }
     if (u.pathname === '/__flags' && req.method === 'POST') {
       Object.assign(flags, JSON.parse(body || '{}'))
       return send(200, flags)

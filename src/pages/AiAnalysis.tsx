@@ -14,7 +14,7 @@ import { useWorkingCompany } from '../lib/workingCompany'
 export default function AiAnalysisPage() {
   return (
     <section>
-      <CompanyScope>
+      <CompanyScope title="Análise da IA">
         <AiAnalysis />
       </CompanyScope>
     </section>
@@ -86,7 +86,7 @@ function AiAnalysis() {
       {ready === false && !loadError && (
         <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           A IA interpreta os indicadores já calculados. Calcule os indicadores antes de solicitar a análise.{' '}
-          <Link to="/indicators" className="font-semibold underline">
+          <Link to="/indicators" className="inline-flex min-h-10 items-center font-semibold underline">
             Ir para Indicadores OTZ
           </Link>
         </p>

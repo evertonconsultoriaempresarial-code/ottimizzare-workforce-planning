@@ -1,5 +1,6 @@
 // Componentes de UI compartilhados pelas telas de cadastro.
 import { useEffect, useRef, type FormEvent, type ReactNode } from 'react'
+import { useResponsiveTable } from '../lib/useResponsiveTable'
 import { Spinner } from './Spinner'
 
 export function PageHeader({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
@@ -87,9 +88,10 @@ export function DataTable({
   minWidth?: number
   children: ReactNode
 }) {
+  const ref = useResponsiveTable<HTMLTableElement>()
   return (
     <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-      <table className="w-full text-left text-sm" style={{ minWidth }} aria-busy={loading || undefined}>
+      <table ref={ref} className="rtable w-full text-left text-sm" style={{ minWidth }} aria-busy={loading || undefined}>
         <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
           <tr>
             {headers.map((h) => (
@@ -270,7 +272,7 @@ export function Field({ id, label, error, hint, children }: { id: string; label:
 
 export function SummaryCard({ label, value, hint }: { label: string; value: number | null | undefined; hint?: string }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4">
+    <div className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
       <p className="text-sm text-slate-600">{label}</p>
       {value === undefined ? (
         <div className="mt-2 h-7 w-12 animate-pulse rounded bg-slate-200" aria-hidden="true" />

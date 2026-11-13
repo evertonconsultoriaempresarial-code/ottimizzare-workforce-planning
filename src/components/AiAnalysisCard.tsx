@@ -70,7 +70,7 @@ export function AiAnalysisCard({
             </div>
           ) : null}
           {compact && (
-            <Link to="/ai-analysis" className="mt-3 inline-block text-sm font-medium text-brand-500 hover:underline">
+            <Link to="/ai-analysis" className="mt-2 inline-flex min-h-10 items-center text-sm font-medium text-brand-500 hover:underline">
               Ver análise completa →
             </Link>
           )}

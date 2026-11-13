@@ -12,3 +12,73 @@
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
 }
+
+/* ---------------------------------------------------------------------------
+   Tabelas responsivas: abaixo de 640 px cada linha vira um cartão com
+   "rótulo: valor" (rótulos vêm de data-label — ver useResponsiveTable).
+--------------------------------------------------------------------------- */
+@media (max-width: 639px) {
+  .rtable {
+    min-width: 0 !important;
+  }
+  .rtable thead {
+    display: none;
+  }
+  .rtable,
+  .rtable tbody,
+  .rtable tr,
+  .rtable td {
+    display: block;
+    width: 100%;
+  }
+  .rtable tbody tr {
+    padding: 0.75rem 1rem;
+  }
+  .rtable td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    padding: 0.2rem 0 !important;
+    text-align: right !important;
+    max-width: none !important;
+    white-space: normal !important;
+  }
+  .rtable td[data-label]:not(.rt-title):not(.rt-actions)::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    text-align: left;
+    font-size: 0.8125rem;
+    color: var(--color-slate-500);
+  }
+  .rtable td > * {
+    min-width: 0;
+  }
+  .rtable td.rt-title {
+    display: block;
+    text-align: left !important;
+    font-size: 1rem;
+    padding-bottom: 0.35rem !important;
+  }
+  .rtable td.rt-actions {
+    justify-content: flex-start;
+    padding-top: 0.5rem !important;
+    margin-top: 0.25rem;
+    border-top: 1px dashed var(--color-slate-200);
+  }
+  /* alvos de toque confortáveis nas ações do cartão */
+  .rtable td.rt-actions button,
+  .rtable td.rt-actions a {
+    min-height: 2.5rem;
+    display: inline-flex;
+    align-items: center;
+  }
+  .rtable td.rt-full {
+    text-align: center !important;
+    justify-content: center;
+  }
+  /* barras/elementos alinhados à direita no desktop ficam à direita no cartão */
+  .rtable td .sm\:ml-auto {
+    margin-left: auto;
+  }
+}

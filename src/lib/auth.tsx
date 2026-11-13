@@ -120,6 +120,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [sessionChecked, userId, reloadKey])
 
+  // Revalidação silenciosa (sem tela de carregamento): ao voltar o foco para a
+  // aba e a cada 5 min. Se a empresa foi desativada (RS-18) ou o perfil sumiu
+  // com o usuário logado, encerra a sessão; se o papel mudou, os guards reagem.
+  useEffect(() => {
+    if (status !== 'ready' || !supabase || !userId) return
+    const client = supabase
+    let running = false
+    async function revalidate() {
+      if (running || document.visibilityState !== 'visible') return
+      running = true
+      try {
+        const { data: p, error } = await client.from('profiles').select('id, company_id, role, full_name, email').eq('id', userId!).maybeSingle()
+        if (error) return // falha de rede: mantém a sessão, tenta de novo depois
+        if (!p) {
+          setAccessError(MSG_NO_PROFILE)
+          await client.auth.signOut()
+          return
+        }
+        const { data: c, error: cErr } = await client.from('companies').select('id, name, active').eq('id', p.company_id).maybeSingle()
+        if (cErr) return
+        if (!c || !c.active) {
+          setAccessError(MSG_INACTIVE)
+          await client.auth.signOut()
+          return
+        }
+        setProfile((old) => (old && old.role === p.role && old.company_id === p.company_id && old.full_name === p.full_name ? old : (p as Profile)))
+        setCompany((old) => (old && old.name === c.name ? old : (c as Company)))
+      } finally {
+        running = false
+      }
+    }
+    const onVisible = () => void revalidate()
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    const timer = setInterval(onVisible, 5 * 60_000)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+      clearInterval(timer)
+    }
+  }, [status, userId])
+
   const signIn = useCallback(async (email: string, password: string) => {
     if (!supabase) return { error: MSG_NETWORK }
     setAccessError(null)

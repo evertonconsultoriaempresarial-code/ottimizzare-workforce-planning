@@ -20,7 +20,7 @@ const PAGE = 100
 export default function ConveniadasPage() {
   return (
     <section>
-      <CompanyScope>
+      <CompanyScope title="Conveniadas">
         <Conveniadas />
       </CompanyScope>
     </section>

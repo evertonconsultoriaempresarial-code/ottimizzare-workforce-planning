@@ -1,4 +1,5 @@
 import { ErrorBanner } from '../components/ui'
+import { useResponsiveTable } from '../lib/useResponsiveTable'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useWorkingCompany } from '../lib/workingCompany'
@@ -13,7 +14,7 @@ const sizeFmt = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 
 export default function PopsPage() {
   return (
     <section>
-      <CompanyScope>
+      <CompanyScope title="POPs">
         <Pops />
       </CompanyScope>
     </section>
@@ -21,6 +22,7 @@ export default function PopsPage() {
 }
 
 function Pops() {
+  const tableRef = useResponsiveTable<HTMLTableElement>()
   const { companyId } = useWorkingCompany()
   const [sectors, setSectors] = useState<Sector[] | null>(null)
   const [pops, setPops] = useState<Pop[] | null>(null)
@@ -148,7 +150,7 @@ function Pops() {
           </div>
 
           <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full min-w-[640px] text-left text-sm" aria-busy={!pops || undefined}>
+            <table ref={tableRef} className="rtable w-full min-w-[640px] text-left text-sm" aria-busy={!pops || undefined}>
               <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
                 <tr>
                   <th className="px-4 py-3">Título</th>

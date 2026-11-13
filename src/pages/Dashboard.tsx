@@ -98,7 +98,7 @@ function Dashboard() {
                     <h2 id="status-title" className="font-semibold text-slate-900">
                       Status por setor
                     </h2>
-                    <Link to="/indicators" className="text-sm font-medium text-brand-500 hover:underline">
+                    <Link to="/indicators" className="inline-flex min-h-10 items-center text-sm font-medium text-brand-500 hover:underline">
                       Ver indicadores →
                     </Link>
                   </div>

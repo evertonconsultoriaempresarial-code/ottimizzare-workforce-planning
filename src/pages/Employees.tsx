@@ -10,7 +10,7 @@ import { useWorkingCompany } from '../lib/workingCompany'
 export default function EmployeesPage() {
   return (
     <section>
-      <CompanyScope>
+      <CompanyScope title="Colaboradores">
         <Employees />
       </CompanyScope>
     </section>
