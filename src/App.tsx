@@ -12,6 +12,8 @@ import Sectors from './pages/Sectors'
 import Employees from './pages/Employees'
 import Conveniadas from './pages/Conveniadas'
 import Indicators from './pages/Indicators'
+import Dashboard from './pages/Dashboard'
+import CompanyDetail from './pages/master/CompanyDetail'
 import { HomeRedirect, RequireAuth, RequireRole } from './routes/guards'
 
 // Rotas literais de docs/ESTRUTURA.md §4 / docs/PAGINAS.md.
@@ -30,9 +32,9 @@ export default function App() {
           <Route element={<RequireRole role="master" />}>
             <Route path="/master/companies" element={<CompaniesList />} />
             <Route path="/master/companies/new" element={<CompanyNew />} />
-            <Route path="/master/companies/:companyId" element={<Placeholder title="Visão da empresa" description="Setores, indicadores e análises da IA de uma empresa-cliente." />} />
+            <Route path="/master/companies/:companyId" element={<CompanyDetail />} />
           </Route>
-          <Route path="/dashboard" element={<Placeholder title="Painel" description="Status de cada setor: sobrecarga, equilíbrio ou ociosidade." />} />
+          <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/company-profile" element={<CompanyProfile />} />
           <Route path="/sectors" element={<Sectors />} />
           <Route path="/employees" element={<Employees />} />

@@ -20,7 +20,7 @@ const PORT = Number(process.env.MOCK_PORT ?? 54321)
 
 // ---------------------------------------------------------------- estado
 // falhas simuladas, ligadas pelo teste via POST /__flags
-const flags = { failProfileFor: '', failCompaniesList: false, failUpload: false, noSectors: false, failWrites: false, failRpc: false }
+const flags = { failProfileFor: '', failCompaniesList: false, failUpload: false, noSectors: false, failWrites: false, failRpc: false, failGet: '' }
 const companies = new Map() // id -> { id, name, client_type, is_master, active, created_at }
 const users = new Map() // id -> { id, email, password }
 const profiles = new Map() // id -> { id, company_id, role, full_name, email }
@@ -184,7 +184,21 @@ const uploadPop = createUploadPopHandler({
 // compostas (setor da mesma empresa), FK restrict em sectors e o trigger
 // protect_company_columns. Erros no formato do PostgREST ({ code, message }).
 const indicators = new Map() // sector_indicators
-const TABLES = { companies, sectors, employees, conveniadas, pops, sector_indicators: indicators }
+const aiAnalyses = new Map() // ai_analyses
+for (const [created_at, summary, suggestions] of [
+  ['2026-11-05T10:00:00Z', 'Análise antiga da Promed.', null],
+  [
+    '2026-11-10T10:00:00Z',
+    'Medicina do Trabalho opera acima da capacidade instalada, com déficit diário de horas, enquanto o Administrativo tem folga. ' +
+      'Recomenda-se realocar parte da equipe do Administrativo para a Medicina do Trabalho, sem aumentar o quadro total.\n\n' +
+      'Segundo parágrafo com detalhes que não aparecem no resumo do painel.',
+    [{ from_sector_id: '5b000000-0000-0000-0000-0000000000b2', to_sector_id: '5b000000-0000-0000-0000-00000000000b', employees: 1, reason: 'Administrativo ocioso; Medicina em sobrecarga.' }],
+  ],
+]) {
+  const id = randomUUID()
+  aiAnalyses.set(id, { id, company_id: PROMED, summary, redistribution_suggestions: suggestions, model_used: 'claude-sonnet-4.6', requested_by: null, created_at })
+}
+const TABLES = { companies, sectors, employees, conveniadas, pops, sector_indicators: indicators, ai_analyses: aiAnalyses }
 const pgError = (status, code, message) => ({ status, body: { code, message, details: null, hint: null } })
 const companyOf = (table, row) => (table === 'companies' ? row.id : row.company_id)
 const sameCompanySector = (row) => sectors.get(row.sector_id)?.company_id === row.company_id
@@ -223,6 +237,7 @@ function restTable(table, req, u, caller, body) {
   }
 
   if (req.method === 'GET') {
+    if (flags.failGet === table) return { status: 500, body: { message: 'falha simulada' } }
     if (table === 'companies' && flags.failCompaniesList && !u.searchParams.has('id')) return { status: 500, body: { message: 'falha simulada' } }
     let rows = [...store.values()].filter(visible).filter(matches)
     const order = (u.searchParams.get('order') || '').split(',')[0]
@@ -232,6 +247,8 @@ function restTable(table, req, u, caller, body) {
     }
     const range = /^(\d+)-(\d+)$/.exec(req.headers.range || '')
     if (range) rows = rows.slice(Number(range[1]), Number(range[2]) + 1)
+    const offset = Number(u.searchParams.get('offset') ?? 0)
+    if (u.searchParams.has('limit')) rows = rows.slice(offset, offset + Number(u.searchParams.get('limit')))
     // .single(): o PostgREST devolve um objeto (ou 406 se não houver exatamente 1 linha)
     if ((req.headers.accept || '').includes('vnd.pgrst.object')) {
       return rows.length === 1 ? { status: 200, body: project(rows[0]) } : pgError(406, 'PGRST116', 'JSON object requested, multiple (or no) rows returned')

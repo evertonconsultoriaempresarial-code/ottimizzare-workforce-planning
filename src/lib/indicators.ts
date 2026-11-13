@@ -28,7 +28,13 @@ export type SectorIndicators = {
   history: number
 }
 
-export type IndicatorsView = { sectors: SectorIndicators[]; activeConveniadas: number; lastCalculatedAt: string | null }
+export type IndicatorsView = {
+  sectors: SectorIndicators[]
+  activeConveniadas: number
+  employeesTotal: number
+  popsTotal: number
+  lastCalculatedAt: string | null
+}
 
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v))
 
@@ -76,6 +82,8 @@ export async function loadIndicators(companyId: string): Promise<IndicatorsView>
 
   return {
     activeConveniadas,
+    employeesTotal: employees.length,
+    popsTotal: pops.length,
     lastCalculatedAt: snaps[0]?.calculated_at ?? null,
     sectors: sectors.map((s) => {
       const e = emp.get(s.id) ?? { n: 0, tasks: 0 }

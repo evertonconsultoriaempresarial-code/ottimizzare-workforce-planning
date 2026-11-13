@@ -31,7 +31,7 @@ export default function AppLayout() {
               end
               className={({ isActive }) =>
                 `block rounded-md px-3 py-2 text-sm font-medium transition-colors ${
-                  isActive ? 'bg-white/15 text-white' : 'text-brand-100/80 hover:bg-white/10 hover:text-white'
+                  isActive || isCompanyDetail(item.to, location.pathname) ? 'bg-white/15 text-white' : 'text-brand-100/80 hover:bg-white/10 hover:text-white'
                 }`
               }
             >
@@ -92,4 +92,9 @@ export default function AppLayout() {
       </div>
     </div>
   )
+}
+
+/** O detalhe /master/companies/:id pertence ao item "Empresas-clientes" (mas /new não). */
+function isCompanyDetail(to: string, pathname: string) {
+  return to === '/master/companies' && /^\/master\/companies\/(?!new$)[^/]+$/.test(pathname)
 }

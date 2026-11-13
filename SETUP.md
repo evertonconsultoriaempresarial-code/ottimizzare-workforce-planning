@@ -110,6 +110,10 @@ src/lib/workingCompany.tsx  empresa em escopo: a do Gestor ou a escolhida pelo M
 src/lib/db.ts           paginação (fetchAll), erros amigáveis, update/delete sem linhas afetadas
 src/components/ui.tsx   componentes compartilhados (tabela, diálogo, avisos, estados)
 src/lib/indicators.ts   leitura dos snapshots e chamadas às RPCs calculate_*
+src/lib/useIndicatorsCalc.tsx  ações de cálculo (empresa/setor) compartilhadas
+src/lib/aiAnalyses.ts   leitura da última análise da IA
+src/components/indicators.tsx  StatusBadge, OccupancyBar, tabela/legenda/painel de status (reuso)
+src/components/AiAnalysisCard.tsx  cartão da última análise (resumo ou completo)
 src/pages/              /login, master/ (empresas) e placeholders das demais telas
 tests/e2e/              teste E2E do login com Supabase simulado
 scripts/                check-supabase (conexão) e check-bundle (vazamento de chaves)
