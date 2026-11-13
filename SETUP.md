@@ -82,6 +82,18 @@ npx supabase functions deploy create-company-client
 npx supabase functions deploy upload-pop
 ```
 
+A análise da IA precisa da chave da Anthropic como secret (nunca no `.env` do frontend):
+
+```bash
+npx supabase secrets set ANTHROPIC_API_KEY=<sua-chave>
+```
+
+```bash
+npx supabase functions deploy generate-ai-analysis
+```
+
+Opcional: `npx supabase secrets set AI_MODEL=<id do modelo>` (padrão `claude-sonnet-5-5`).
+
 As variáveis `SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY` são injetadas
 automaticamente pelo Supabase nas Edge Functions — não é preciso configurá-las.
 

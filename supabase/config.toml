@@ -431,3 +431,6 @@ verify_jwt = true
 
 [functions.upload-pop]
 verify_jwt = true
+
+[functions.generate-ai-analysis]
+verify_jwt = true

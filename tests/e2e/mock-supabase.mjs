@@ -11,6 +11,8 @@ import http from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { createHandler } from '../../supabase/functions/create-company-client/handler.ts'
 import { createHandler as createUploadPopHandler } from '../../supabase/functions/upload-pop/handler.ts'
+import { createHandler as createAiHandler } from '../../supabase/functions/generate-ai-analysis/handler.ts'
+import { AiServiceError } from '../../supabase/functions/generate-ai-analysis/claude.ts'
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
 const jwt = (p) => `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64(p)}.sig`
@@ -365,32 +367,59 @@ function rpc(name, caller, args) {
   throw new RpcError(404, 'PGRST202', 'function not found')
 }
 
-// ---------------------------------------------------------------- generate-ai-analysis (simulada)
-// Não chama o Claude: monta um diagnóstico determinístico a partir dos últimos
-// snapshots, com atraso configurável para testar a espera longa na interface.
-async function generateAiAnalysis(caller, body) {
-  const { company_id } = JSON.parse(body || '{}')
-  if (!caller) return [401, { message: 'Faça login' }]
-  if (!canSeeCompanyId(caller, company_id)) return [403, { message: 'forbidden' }]
-  await new Promise((r) => setTimeout(r, flags.aiDelayMs))
-  if (flags.aiStatus) return [flags.aiStatus, { message: 'falha simulada' }]
-  const latest = new Map()
-  for (const x of [...indicators.values()].filter((i) => i.company_id === company_id).sort((a, b) => b.calculated_at.localeCompare(a.calculated_at)))
-    if (!latest.has(x.sector_id)) latest.set(x.sector_id, x)
-  if (latest.size === 0) return [412, { message: 'Calcule os indicadores antes' }]
-  const label = { overload: 'sobrecarga', balanced: 'equilíbrio', idle: 'ociosidade' }
-  const lines = [...latest.values()].map((x) => `${sectors.get(x.sector_id)?.name}: ${label[x.status]} (${Math.round(x.occupancy_index * 1000) / 10}%)`)
-  const over = [...latest.values()].find((x) => x.status === 'overload')
-  const idle = [...latest.values()].find((x) => x.status !== 'overload')
-  const row = {
-    id: randomUUID(), company_id, model_used: 'claude-sonnet-4.6', requested_by: caller.id, created_at: new Date().toISOString(),
-    summary: `Diagnóstico gerado agora. ${lines.join('; ')}.`,
-    redistribution_suggestions: over && idle ? [{ from_sector_id: idle.sector_id, to_sector_id: over.sector_id, employees: 1, reason: 'Equilibrar a carga sem aumentar o quadro.' }] : [],
-  }
-  aiAnalyses.set(row.id, row)
-  const { company_id: _, requested_by: __, ...analysis } = row
-  return [200, { analysis }]
-}
+// ---------------------------------------------------------------- generate-ai-analysis
+// Roda o handler.ts REAL (autorização, 412, prompt, checagem das sugestões,
+// gravação). Só a chamada ao Claude é simulada: lê os dados do próprio prompt.
+const AI_KIND = { 429: 'rate_limited', 529: 'overloaded', 504: 'timeout', 502: 'upstream', 500: 'not_configured' }
+const generateAiAnalysis = createAiHandler({
+  async getCaller(authorization) {
+    const c = callerFromAuth(authorization)
+    return c ? { userId: c.id } : null
+  },
+  async loadContext(authorization, companyId) {
+    const caller = callerFromAuth(authorization)
+    const company = companies.get(companyId)
+    if (!company || !canSeeCompany(caller, company)) return null
+    const latest = new Map()
+    for (const x of [...indicators.values()].filter((i) => i.company_id === companyId).sort((a, b) => b.calculated_at.localeCompare(a.calculated_at)))
+      if (!latest.has(x.sector_id)) latest.set(x.sector_id, x)
+    return {
+      company: { name: company.name, client_type: company.client_type },
+      activeConveniadas: [...conveniadas.values()].filter((c) => c.company_id === companyId && c.active).length,
+      sectors: [...sectors.values()].filter((x) => x.company_id === companyId).map((sec) => {
+        const l = latest.get(sec.id)
+        return {
+          id: sec.id, name: sec.name, employees: [...employees.values()].filter((e) => e.sector_id === sec.id).length,
+          clients_per_employee: l?.clients_per_employee ?? null, operational_load: l?.operational_load ?? null,
+          documental_complexity: l?.documental_complexity ?? null, available_productive_hours: l?.available_productive_hours ?? null,
+          occupancy_index: l?.occupancy_index ?? null, status: l?.status ?? null, calculated_at: l?.calculated_at ?? '',
+        }
+      }),
+    }
+  },
+  async callClaude(_system, user) {
+    await new Promise((r) => setTimeout(r, flags.aiDelayMs))
+    if (flags.aiStatus) throw new AiServiceError(AI_KIND[flags.aiStatus] ?? 'upstream', 'falha simulada')
+    const data = JSON.parse(user.slice(user.indexOf('<dados_empresa>') + 15, user.indexOf('</dados_empresa>')))
+    const over = data.setores.find((x) => x.status === 'sobrecarga')
+    const donor = data.setores.find((x) => x.status !== 'sobrecarga' && x.colaboradores >= 2)
+    return {
+      model: 'claude-sonnet-5-5',
+      usage: { input_tokens: 1000, output_tokens: 200 },
+      output: {
+        summary: `Diagnóstico gerado agora. ${data.setores.map((x) => `${x.nome}: ${x.status} (${x.indice_ocupacao_percentual}%)`).join('; ')}.`,
+        redistribution_suggestions: over && donor ? [{ from_sector_id: donor.id, to_sector_id: over.id, employees: 1, reason: 'Equilibrar a carga sem aumentar o quadro.' }] : [],
+      },
+    }
+  },
+  async insertAnalysis(row) {
+    const saved = { id: randomUUID(), created_at: new Date().toISOString(), ...row }
+    aiAnalyses.set(saved.id, saved)
+    const { company_id: _, requested_by: __, ...analysis } = saved
+    return analysis
+  },
+  log: (m, e) => fnLog.push(`generate-ai-analysis: ${m} ${e ?? ''}`),
+})
 
 // ---------------------------------------------------------------- HTTP
 const eq = (u, k) => (u.searchParams.get(k) || '').replace(/^eq\./, '')
@@ -493,8 +522,9 @@ http
     // Edge Functions
     if (u.pathname === '/functions/v1/generate-ai-analysis') {
       if (flags.aiNotDeployed) return send(404, { code: 'NOT_FOUND', message: 'Requested function was not found' })
-      const [status, out] = await generateAiAnalysis(caller, body)
-      return send(status, out)
+      const r = await generateAiAnalysis(new Request('http://fn/generate-ai-analysis', { method: req.method, headers: req.headers, body: req.method === 'POST' ? body : undefined }))
+      res.writeHead(r.status, { ...cors, 'Content-Type': 'application/json' })
+      return res.end(await r.text())
     }
     if (u.pathname === '/functions/v1/upload-pop') {
       const r = await uploadPop(new Request('http://fn/upload-pop', { method: req.method, headers: req.headers, body: req.method === 'POST' ? rawBody : undefined }))
