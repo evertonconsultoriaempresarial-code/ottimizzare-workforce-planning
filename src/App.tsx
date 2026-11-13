@@ -2,7 +2,6 @@ import { Route, Routes } from 'react-router-dom'
 import AppLayout from './components/AppLayout'
 import Login from './pages/Login'
 import NotFound from './pages/NotFound'
-import Placeholder from './pages/Placeholder'
 import ConnectionStatus from './pages/ConnectionStatus'
 import CompaniesList from './pages/master/CompaniesList'
 import CompanyNew from './pages/master/CompanyNew'
@@ -13,6 +12,7 @@ import Employees from './pages/Employees'
 import Conveniadas from './pages/Conveniadas'
 import Indicators from './pages/Indicators'
 import Dashboard from './pages/Dashboard'
+import AiAnalysisPage from './pages/AiAnalysis'
 import CompanyDetail from './pages/master/CompanyDetail'
 import { HomeRedirect, RequireAuth, RequireRole } from './routes/guards'
 
@@ -41,7 +41,7 @@ export default function App() {
           <Route path="/conveniadas" element={<Conveniadas />} />
           <Route path="/pops" element={<Pops />} />
           <Route path="/indicators" element={<Indicators />} />
-          <Route path="/ai-analysis" element={<Placeholder title="Análise da IA" description="Diagnóstico e sugestões de redistribuição geradas pela IA." />} />
+          <Route path="/ai-analysis" element={<AiAnalysisPage />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Route>

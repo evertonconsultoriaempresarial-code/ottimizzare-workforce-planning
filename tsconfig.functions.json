@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["supabase/functions/_shared", "supabase/functions/*/handler.ts", "tests/functions"]
+  "include": ["supabase/functions/_shared", "supabase/functions/*/handler.ts", "tests/functions", "src/lib/fetchWithTimeout.ts"]
 }

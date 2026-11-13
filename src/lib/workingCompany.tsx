@@ -16,6 +16,7 @@ type WorkingCompany = {
   /** Master: lista de empresas-clientes (null = carregando). */
   options: CompanyOption[] | null
   optionsError: boolean
+  reloadOptions: () => void
   select: (id: string) => void
 }
 
@@ -36,6 +37,12 @@ export function WorkingCompanyProvider({ children }: { children: ReactNode }) {
   const [selected, setSelected] = useState<string | null>(readStored)
   const [options, setOptions] = useState<CompanyOption[] | null>(null)
   const [optionsError, setOptionsError] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const reloadOptions = useCallback(() => {
+    setOptionsError(false)
+    setOptions(null)
+    setReloadKey((k) => k + 1)
+  }, [])
 
   useEffect(() => {
     if (!isMaster) return
@@ -47,8 +54,8 @@ export function WorkingCompanyProvider({ children }: { children: ReactNode }) {
       .then(({ data, error }) => {
         if (error) setOptionsError(true)
         else setOptions(data)
-      })
-  }, [isMaster])
+      }, () => setOptionsError(true))
+  }, [isMaster, reloadKey])
 
   const select = useCallback((id: string) => {
     setSelected(id || null)
@@ -61,10 +68,10 @@ export function WorkingCompanyProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo<WorkingCompany>(() => {
-    if (!isMaster) return { companyId: profile?.company_id ?? null, companyName: company?.name ?? null, isMaster: false, options: null, optionsError: false, select }
+    if (!isMaster) return { companyId: profile?.company_id ?? null, companyName: company?.name ?? null, isMaster: false, options: null, optionsError: false, reloadOptions, select }
     const chosen = options?.find((o) => o.id === selected) ?? null
-    return { companyId: chosen?.id ?? null, companyName: chosen?.name ?? null, isMaster: true, options, optionsError, select }
-  }, [isMaster, profile, company, options, optionsError, selected, select])
+    return { companyId: chosen?.id ?? null, companyName: chosen?.name ?? null, isMaster: true, options, optionsError, reloadOptions, select }
+  }, [isMaster, profile, company, options, optionsError, selected, select, reloadOptions])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

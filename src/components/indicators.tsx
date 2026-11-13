@@ -44,7 +44,7 @@ export function SectorIndicatorsTable({
   const cols = onCalc ? 8 : 7
   return (
     <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-      <table className="w-full min-w-[900px] text-left text-sm">
+      <table className="w-full min-w-[900px] text-left text-sm" aria-busy={!sectors || undefined}>
         <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
           <tr>
             <th className="px-4 py-3">Setor</th>

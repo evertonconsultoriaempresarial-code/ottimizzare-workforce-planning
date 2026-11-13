@@ -20,7 +20,7 @@ const PORT = Number(process.env.MOCK_PORT ?? 54321)
 
 // ---------------------------------------------------------------- estado
 // falhas simuladas, ligadas pelo teste via POST /__flags
-const flags = { failProfileFor: '', failCompaniesList: false, failUpload: false, noSectors: false, failWrites: false, failRpc: false, failGet: '' }
+const flags = { failProfileFor: '', failCompaniesList: false, failUpload: false, noSectors: false, failWrites: false, failRpc: false, failGet: '', delayMs: 0, aiDelayMs: 1500, aiStatus: 0, aiNotDeployed: false }
 const companies = new Map() // id -> { id, name, client_type, is_master, active, created_at }
 const users = new Map() // id -> { id, email, password }
 const profiles = new Map() // id -> { id, company_id, role, full_name, email }
@@ -365,6 +365,33 @@ function rpc(name, caller, args) {
   throw new RpcError(404, 'PGRST202', 'function not found')
 }
 
+// ---------------------------------------------------------------- generate-ai-analysis (simulada)
+// Não chama o Claude: monta um diagnóstico determinístico a partir dos últimos
+// snapshots, com atraso configurável para testar a espera longa na interface.
+async function generateAiAnalysis(caller, body) {
+  const { company_id } = JSON.parse(body || '{}')
+  if (!caller) return [401, { message: 'Faça login' }]
+  if (!canSeeCompanyId(caller, company_id)) return [403, { message: 'forbidden' }]
+  await new Promise((r) => setTimeout(r, flags.aiDelayMs))
+  if (flags.aiStatus) return [flags.aiStatus, { message: 'falha simulada' }]
+  const latest = new Map()
+  for (const x of [...indicators.values()].filter((i) => i.company_id === company_id).sort((a, b) => b.calculated_at.localeCompare(a.calculated_at)))
+    if (!latest.has(x.sector_id)) latest.set(x.sector_id, x)
+  if (latest.size === 0) return [412, { message: 'Calcule os indicadores antes' }]
+  const label = { overload: 'sobrecarga', balanced: 'equilíbrio', idle: 'ociosidade' }
+  const lines = [...latest.values()].map((x) => `${sectors.get(x.sector_id)?.name}: ${label[x.status]} (${Math.round(x.occupancy_index * 1000) / 10}%)`)
+  const over = [...latest.values()].find((x) => x.status === 'overload')
+  const idle = [...latest.values()].find((x) => x.status !== 'overload')
+  const row = {
+    id: randomUUID(), company_id, model_used: 'claude-sonnet-4.6', requested_by: caller.id, created_at: new Date().toISOString(),
+    summary: `Diagnóstico gerado agora. ${lines.join('; ')}.`,
+    redistribution_suggestions: over && idle ? [{ from_sector_id: idle.sector_id, to_sector_id: over.sector_id, employees: 1, reason: 'Equilibrar a carga sem aumentar o quadro.' }] : [],
+  }
+  aiAnalyses.set(row.id, row)
+  const { company_id: _, requested_by: __, ...analysis } = row
+  return [200, { analysis }]
+}
+
 // ---------------------------------------------------------------- HTTP
 const eq = (u, k) => (u.searchParams.get(k) || '').replace(/^eq\./, '')
 
@@ -394,6 +421,7 @@ http
         sectors: [...sectors.values()].map((x) => ({ name: x.name, company_id: x.company_id, daily_productive_hours: x.daily_productive_hours })),
         employees: [...employees.values()].map((x) => ({ full_name: x.full_name, company_id: x.company_id, sector_id: x.sector_id, tasks_per_employee: x.tasks_per_employee })),
         conveniadas: [...conveniadas.values()].map((x) => ({ name: x.name, company_id: x.company_id, active: x.active })),
+        aiCount: aiAnalyses.size,
         companyTypes: Object.fromEntries([...companies.values()].map((c) => [c.name, c.client_type])),
         objects: [...objects.keys()],
         fnLog,
@@ -414,6 +442,8 @@ http
     }
 
     if (req.headers.apikey !== ANON) return send(401, { message: 'Invalid API key' })
+    // atraso simulado (deixa skeletons e spinners observáveis nos testes); não atrasa o login
+    if (flags.delayMs && !u.pathname.startsWith('/auth/')) await new Promise((r) => setTimeout(r, flags.delayMs))
     const caller = callerFromAuth(req.headers.authorization)
 
     // Auth
@@ -461,6 +491,11 @@ http
     }
 
     // Edge Functions
+    if (u.pathname === '/functions/v1/generate-ai-analysis') {
+      if (flags.aiNotDeployed) return send(404, { code: 'NOT_FOUND', message: 'Requested function was not found' })
+      const [status, out] = await generateAiAnalysis(caller, body)
+      return send(status, out)
+    }
     if (u.pathname === '/functions/v1/upload-pop') {
       const r = await uploadPop(new Request('http://fn/upload-pop', { method: req.method, headers: req.headers, body: req.method === 'POST' ? rawBody : undefined }))
       res.writeHead(r.status, { ...cors, 'Content-Type': 'application/json' })

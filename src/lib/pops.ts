@@ -76,6 +76,8 @@ export async function uploadPop(
       else resolve({ ok: false, message: body.message ?? 'Falha no upload do arquivo', fields: body.fields })
     }
     xhr.onerror = () => resolve({ ok: false, message: 'Falha no upload do arquivo — verifique sua conexão' })
+    xhr.timeout = 10 * 60_000 // 10 min: arquivos de até 50 MB em conexões lentas
+    xhr.ontimeout = () => resolve({ ok: false, message: 'O envio demorou demais e foi interrompido. Verifique sua conexão e tente novamente.' })
     xhr.send(form)
   })
 }

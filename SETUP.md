@@ -111,10 +111,12 @@ src/lib/db.ts           paginação (fetchAll), erros amigáveis, update/delete 
 src/components/ui.tsx   componentes compartilhados (tabela, diálogo, avisos, estados)
 src/lib/indicators.ts   leitura dos snapshots e chamadas às RPCs calculate_*
 src/lib/useIndicatorsCalc.tsx  ações de cálculo (empresa/setor) compartilhadas
-src/lib/aiAnalyses.ts   leitura da última análise da IA
+src/lib/aiAnalyses.ts   histórico e pedido de análise da IA (generate-ai-analysis), mensagens de erro
+src/lib/useAiAnalysisRequest.tsx  espera longa da IA: tempo decorrido, progresso, erro com retry
+src/lib/fetchWithTimeout.ts  tempo limite das requisições (20 s; Edge Functions 60 s; IA 120 s)
 src/components/indicators.tsx  StatusBadge, OccupancyBar, tabela/legenda/painel de status (reuso)
 src/components/AiAnalysisCard.tsx  cartão da última análise (resumo ou completo)
-src/pages/              /login, master/ (empresas) e placeholders das demais telas
+src/pages/              /login, master/ (empresas) e as telas do Gestor
 tests/e2e/              teste E2E do login com Supabase simulado
 scripts/                check-supabase (conexão) e check-bundle (vazamento de chaves)
 supabase/functions/     Edge Functions: <nome>/handler.ts (lógica testável), deps.ts (supabase-js), index.ts (Deno.serve)

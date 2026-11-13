@@ -9,6 +9,7 @@ import { clientTypeLabel, type ClientType } from '../../lib/companies'
 import { db } from '../../lib/db'
 import { loadIndicators, type IndicatorsView } from '../../lib/indicators'
 import { CalcErrorBanner, useIndicatorsCalc } from '../../lib/useIndicatorsCalc'
+import { AiErrorBanner, AiProgress, useAiAnalysisRequest } from '../../lib/useAiAnalysisRequest'
 import { useWorkingCompany } from '../../lib/workingCompany'
 
 type CompanyInfo = { id: string; name: string; client_type: ClientType; active: boolean; created_at: string }
@@ -62,6 +63,11 @@ export default function CompanyDetail() {
   }, [loadCompany, loadView, loadAnalysis])
 
   const calc = useIndicatorsCalc(companyId, loadView)
+  const ai = useAiAnalysisRequest(companyId, (a) => {
+    setAnalysis({ state: 'ready', data: a })
+    calc.setNotice({ kind: 'ok', text: 'Análise da IA gerada' })
+  })
+  const hasSnapshots = Boolean(view.data?.lastCalculatedAt)
   const sectors = view.data?.sectors ?? null
   const sectorName = useMemo(() => {
     const m = new Map((sectors ?? []).map((s) => [s.id, s.name]))
@@ -164,6 +170,8 @@ export default function CompanyDetail() {
       )}
 
       {/* análise da IA */}
+      {ai.running && <AiProgress elapsed={ai.elapsed} />}
+      <AiErrorBanner message={ai.error} onRetry={() => void ai.run()} />
       <div className="mt-6">
         <AiAnalysisCard
           analysis={analysis.data}
@@ -173,11 +181,13 @@ export default function CompanyDetail() {
           sectorName={sectorName}
           action={
             <button
-              disabled
-              title="Disponível quando a Edge Function generate-ai-analysis for implementada"
-              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-400"
+              onClick={() => void ai.run()}
+              disabled={!hasSnapshots || ai.running || analysis.state === 'loading'}
+              title={!hasSnapshots ? 'Calcule os indicadores antes de solicitar a análise' : undefined}
+              className="flex items-center gap-2 rounded-lg border border-brand-700 px-3 py-1.5 text-sm font-semibold text-brand-700 hover:bg-brand-100/50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:text-slate-400"
             >
-              Solicitar análise da IA
+              {ai.running && <Spinner className="size-3.5" />}
+              {ai.running ? 'Analisando…' : 'Solicitar análise da IA'}
             </button>
           }
         />

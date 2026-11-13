@@ -1,3 +1,4 @@
+import { ErrorBanner } from '../../components/ui'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { clientTypeLabel, listClientCompanies, type CompanyRow } from '../../lib/companies'
@@ -75,12 +76,7 @@ export default function CompaniesList() {
       </div>
 
       {error ? (
-        <div role="alert" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          Não foi possível carregar as empresas
-          <button onClick={() => void load()} className="rounded-md border border-red-300 bg-white px-3 py-1.5 font-medium hover:bg-red-100">
-            Tentar novamente
-          </button>
-        </div>
+        <ErrorBanner text="Não foi possível carregar as empresas" onRetry={() => void load()} />
       ) : rows && rows.length === 0 ? (
         <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
           <svg viewBox="0 0 48 48" className="mx-auto size-12 text-slate-300" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -115,7 +111,7 @@ export default function CompaniesList() {
           </div>
 
           <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full min-w-[560px] text-left text-sm">
+            <table className="w-full min-w-[560px] text-left text-sm" aria-busy={!rows || undefined}>
               <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
                 <tr>
                   <th className="px-4 py-3">Nome</th>

@@ -4,6 +4,7 @@ import { requireSupabase } from './supabase'
 /** Converte erros do Postgres/PostgREST em mensagens para o usuário. */
 export function friendlyDbError(error: unknown, fallback: string): string {
   const e = error as Partial<PostgrestError> | null
+  if (isNetworkError(error)) return networkMessage(error)
   switch (e?.code) {
     case '42501':
       return 'Você não tem permissão para alterar este registro'
@@ -48,4 +49,19 @@ export class NotFoundOrForbidden extends Error {
 /** Garante que a operação (com .select()) afetou ao menos uma linha. */
 export function ensureAffected(data: unknown[] | null): void {
   if (!data || data.length === 0) throw new NotFoundOrForbidden()
+}
+
+/** Falha de rede ou tempo esgotado (o supabase-js embrulha o erro do fetch na mensagem). */
+export function isNetworkError(error: unknown): boolean {
+  const e = error as { code?: string; message?: string; name?: string } | null
+  if (!e) return false
+  if (e.code === 'timeout' || e.name === 'TimeoutError') return true
+  return /Failed to fetch|NetworkError|Load failed|TimeoutError|não respondeu em/i.test(e.message ?? '')
+}
+
+export function networkMessage(error: unknown): string {
+  const msg = (error as { message?: string } | null)?.message ?? ''
+  return /TimeoutError|não respondeu em|timeout/i.test(msg) || (error as { code?: string })?.code === 'timeout'
+    ? 'O servidor demorou demais para responder. Verifique sua conexão e tente novamente.'
+    : 'Sem conexão com o servidor. Verifique sua internet e tente novamente.'
 }

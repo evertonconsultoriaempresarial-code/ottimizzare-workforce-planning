@@ -44,10 +44,13 @@ export function Notice({ value, onClose }: { value: NoticeValue; onClose: () => 
   )
 }
 
-export function ErrorBanner({ text, onRetry }: { text: string; onRetry: () => void }) {
+export function ErrorBanner({ text, onRetry, hint = 'Verifique sua conexão e tente novamente. Se o problema continuar, contate a OTTIMIZZARE.' }: { text: string; onRetry: () => void; hint?: string }) {
   return (
     <div role="alert" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-      {text}
+      <span>
+        <strong className="block font-semibold">{text}</strong>
+        {hint && <span className="text-red-600/90">{hint}</span>}
+      </span>
       <button onClick={onRetry} className="rounded-md border border-red-300 bg-white px-3 py-1.5 font-medium hover:bg-red-100">
         Tentar novamente
       </button>
@@ -86,7 +89,7 @@ export function DataTable({
 }) {
   return (
     <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-      <table className="w-full text-left text-sm" style={{ minWidth }}>
+      <table className="w-full text-left text-sm" style={{ minWidth }} aria-busy={loading || undefined}>
         <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
           <tr>
             {headers.map((h) => (

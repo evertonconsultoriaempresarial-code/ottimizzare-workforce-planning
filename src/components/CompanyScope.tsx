@@ -7,7 +7,7 @@ import { useWorkingCompany } from '../lib/workingCompany'
  * Para o Gestor: não mostra nada e renderiza a tela direto.
  */
 export function CompanyScope({ children }: { children: ReactNode }) {
-  const { isMaster, companyId, options, optionsError, select } = useWorkingCompany()
+  const { isMaster, companyId, options, optionsError, reloadOptions, select } = useWorkingCompany()
   if (!isMaster) return <>{children}</>
 
   return (
@@ -31,6 +31,14 @@ export function CompanyScope({ children }: { children: ReactNode }) {
             </option>
           ))}
         </select>
+        {optionsError && (
+          <span role="alert" className="flex items-center gap-2 text-sm text-red-700">
+            Não foi possível carregar as empresas.
+            <button onClick={reloadOptions} className="rounded-md border border-red-300 bg-white px-2 py-1 text-xs font-medium hover:bg-red-50">
+              Tentar novamente
+            </button>
+          </span>
+        )}
       </div>
       {companyId ? (
         children

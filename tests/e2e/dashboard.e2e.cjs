@@ -101,7 +101,7 @@ async function logout(p) { await p.click('header >> text=Sair'); await p.waitFor
   const full = await text(p.locator('[aria-labelledby=ai-card-title]'))
   check(full.includes('Segundo parágrafo') && full.includes('1 colaborador: Administrativo → Medicina do Trabalho') && full.includes('Administrativo ocioso'),
     'detalhe: diagnóstico completo + sugestão de redistribuição com nomes dos setores', full)
-  check(await p.locator('button:text-is("Solicitar análise da IA")').isDisabled(), 'detalhe: "Solicitar análise da IA" desabilitado até a Edge Function existir')
+  check(!(await p.locator('button:text-is("Solicitar análise da IA")').isDisabled()), 'detalhe: "Solicitar análise da IA" habilitado quando há indicadores calculados')
   await p.locator('button:text-is("Recalcular empresa")').click()
   await p.waitForSelector('[role=status]:has-text("1 setor calculado")')
   check((await text(p.locator('tbody tr', { has: p.locator('td:first-child p:text-is("Medicina do Trabalho")') }))).includes('2 cálculos'), 'detalhe: Master recalcula a empresa')

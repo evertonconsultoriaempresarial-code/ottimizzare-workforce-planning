@@ -1,3 +1,4 @@
+import { ErrorBanner } from '../components/ui'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useWorkingCompany } from '../lib/workingCompany'
@@ -113,12 +114,7 @@ function Pops() {
       )}
 
       {loadError ? (
-        <div role="alert" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          Não foi possível carregar os POPs
-          <button onClick={() => void load()} className="rounded-md border border-red-300 bg-white px-3 py-1.5 font-medium hover:bg-red-100">
-            Tentar novamente
-          </button>
-        </div>
+        <ErrorBanner text="Não foi possível carregar os POPs" onRetry={() => void load()} />
       ) : noSectors ? (
         <EmptyBox title="Nenhum setor cadastrado">
           Os POPs são enviados por setor. Cadastre os setores da empresa antes de enviar os arquivos.
@@ -152,7 +148,7 @@ function Pops() {
           </div>
 
           <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full min-w-[640px] text-left text-sm">
+            <table className="w-full min-w-[640px] text-left text-sm" aria-busy={!pops || undefined}>
               <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
                 <tr>
                   <th className="px-4 py-3">Título</th>
