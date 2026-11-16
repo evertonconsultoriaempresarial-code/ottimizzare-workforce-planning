@@ -15,7 +15,8 @@
     "test:e2e": "bash tests/e2e/run.sh",
     "test:functions": "node --test \"tests/functions/*.test.ts\"",
     "test:ai-live": "node tests/scenario/claude-live.mts",
-    "gen:e2e-sql": "node tests/scenario/gen-sql.mjs"
+    "gen:e2e-sql": "node tests/scenario/gen-sql.mjs",
+    "smoke:prod": "node scripts/smoke-prod.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

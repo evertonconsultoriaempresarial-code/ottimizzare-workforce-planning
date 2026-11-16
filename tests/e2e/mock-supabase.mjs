@@ -218,6 +218,13 @@ function checkRow(table, row) {
   return null
 }
 
+/** Como o PostgREST: com Accept vnd.pgrst.object (.single()), devolve 1 objeto ou 406. */
+function shaped(req, status, rows) {
+  if ((req.headers.accept || '').includes('vnd.pgrst.object'))
+    return rows.length === 1 ? { status, body: rows[0] } : pgError(406, 'PGRST116', 'JSON object requested, multiple (or no) rows returned')
+  return { status, body: rows }
+}
+
 function restTable(table, req, u, caller, body) {
   const store = TABLES[table]
   const master = isMaster(caller)
@@ -272,7 +279,7 @@ function restTable(table, req, u, caller, body) {
       created.push(row)
     }
     for (const row of created) store.set(row.id, row) // tudo ou nada, como numa transação
-    return { status: 201, body: wantsRows ? created.map(project) : undefined }
+    return wantsRows ? shaped(req, 201, created.map(project)) : { status: 201 }
   }
 
   if (req.method === 'PATCH') {
@@ -290,7 +297,7 @@ function restTable(table, req, u, caller, body) {
       updated.push(next)
     }
     for (const row of updated) store.set(row.id, row)
-    return wantsRows ? { status: 200, body: updated.map(project) } : { status: 204 }
+    return wantsRows ? shaped(req, 200, updated.map(project)) : { status: 204 }
   }
 
   if (req.method === 'DELETE') {
@@ -539,7 +546,9 @@ http
     if (u.pathname === '/rest/v1/profiles') {
       const p = caller && profiles.get(caller.id)
       // regra: o usuário sempre lê o próprio profile
-      return send(200, p && eq(u, 'id') === caller.id ? [p] : [])
+      const rows = p && eq(u, 'id') === caller.id ? [p] : []
+      const r = shaped(req, 200, rows)
+      return send(r.status, r.body)
     }
     if (u.pathname.startsWith('/rest/v1/rpc/')) {
       try {
@@ -562,6 +571,15 @@ http
         if (!canReadObject(caller, path) || !objects.has(path)) return send(400, { statusCode: '404', error: 'not_found', message: 'Object not found' })
         return send(200, { signedURL: `/object/sign/pops/${encodeURI(path)}?token=tok-${caller.id}` })
       }
+    }
+    // download autenticado (storage.from('pops').download): policy de leitura por pasta
+    const dl = /^\/storage\/v1\/object\/(?:authenticated\/)?pops\/(.+)$/.exec(u.pathname)
+    if (dl && req.method === 'GET') {
+      const path = decodeURIComponent(dl[1])
+      if (!canReadObject(caller, path) || !objects.has(path)) return send(400, { statusCode: '404', error: 'not_found', message: 'Object not found' })
+      const obj = objects.get(path)
+      res.writeHead(200, { ...cors, 'Content-Type': obj.contentType })
+      return res.end(obj.data)
     }
     if (u.pathname === '/storage/v1/object/pops' && req.method === 'DELETE') {
       const { prefixes = [] } = JSON.parse(body || '{}')
