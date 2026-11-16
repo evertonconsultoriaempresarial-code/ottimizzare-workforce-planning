@@ -13,6 +13,7 @@ import { createHandler } from '../../supabase/functions/create-company-client/ha
 import { createHandler as createUploadPopHandler } from '../../supabase/functions/upload-pop/handler.ts'
 import { createHandler as createAiHandler } from '../../supabase/functions/generate-ai-analysis/handler.ts'
 import { AiServiceError } from '../../supabase/functions/generate-ai-analysis/claude.ts'
+import { createHandler as createDeactivateHandler } from '../../supabase/functions/deactivate-company/handler.ts'
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
 const jwt = (p) => `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64(p)}.sig`
@@ -22,7 +23,7 @@ const PORT = Number(process.env.MOCK_PORT ?? 54321)
 
 // ---------------------------------------------------------------- estado
 // falhas simuladas, ligadas pelo teste via POST /__flags
-const flags = { failProfileFor: '', failCompaniesList: false, failUpload: false, noSectors: false, failWrites: false, failRpc: false, failGet: '', delayMs: 0, aiDelayMs: 1500, aiStatus: 0, aiNotDeployed: false }
+const flags = { failProfileFor: '', failCompaniesList: false, failUpload: false, noSectors: false, failWrites: false, failRpc: false, failGet: '', delayMs: 0, aiDelayMs: 1500, aiStatus: 0, aiNotDeployed: false, failBan: false }
 const companies = new Map() // id -> { id, name, client_type, is_master, active, created_at }
 const users = new Map() // id -> { id, email, password }
 const profiles = new Map() // id -> { id, company_id, role, full_name, email }
@@ -421,6 +422,29 @@ const generateAiAnalysis = createAiHandler({
   log: (m, e) => fnLog.push(`generate-ai-analysis: ${m} ${e ?? ''}`),
 })
 
+// ---------------------------------------------------------------- deactivate-company (handler real)
+const deactivateCompany = createDeactivateHandler({
+  async getCaller(authorization) {
+    const c = callerFromAuth(authorization)
+    return c ? { userId: c.id, isMaster: isMaster(c) } : null
+  },
+  async getCompany(id) {
+    const c = companies.get(id)
+    return c ? { id: c.id, name: c.name, is_master: c.is_master, active: c.active } : null
+  },
+  async setActive(id, active) {
+    companies.get(id).active = active
+  },
+  async listUserIds(companyId) {
+    return [...profiles.values()].filter((p) => p.company_id === companyId).map((p) => p.id)
+  },
+  async setBanned(userId, banned) {
+    if (flags.failBan) throw new Error('Auth fora do ar (simulado)')
+    users.get(userId).banned = banned
+  },
+  log: (m, e) => fnLog.push(`deactivate-company: ${m} ${e ?? ''}`),
+})
+
 // ---------------------------------------------------------------- HTTP
 const eq = (u, k) => (u.searchParams.get(k) || '').replace(/^eq\./, '')
 
@@ -451,6 +475,8 @@ http
         employees: [...employees.values()].map((x) => ({ full_name: x.full_name, company_id: x.company_id, sector_id: x.sector_id, tasks_per_employee: x.tasks_per_employee })),
         conveniadas: [...conveniadas.values()].map((x) => ({ name: x.name, company_id: x.company_id, active: x.active })),
         aiCount: aiAnalyses.size,
+        banned: [...users.values()].filter((x) => x.banned).map((x) => x.email),
+        active: Object.fromEntries([...companies.values()].map((c) => [c.name, c.active])),
         companyTypes: Object.fromEntries([...companies.values()].map((c) => [c.name, c.client_type])),
         objects: [...objects.keys()],
         fnLog,
@@ -490,6 +516,7 @@ http
       const { email, password } = JSON.parse(body || '{}')
       const usr = [...users.values()].find((x) => x.email === String(email).toLowerCase())
       if (!usr || usr.password !== password) return send(400, { code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' })
+      if (usr.banned) return send(400, { code: 400, error_code: 'user_banned', msg: 'User is banned' })
       return send(200, session(usr))
     }
     if (u.pathname === '/auth/v1/user') return caller ? send(200, userObj(caller)) : send(401, { msg: 'invalid' })
@@ -533,6 +560,11 @@ http
     if (u.pathname === '/functions/v1/generate-ai-analysis') {
       if (flags.aiNotDeployed) return send(404, { code: 'NOT_FOUND', message: 'Requested function was not found' })
       const r = await generateAiAnalysis(new Request('http://fn/generate-ai-analysis', { method: req.method, headers: req.headers, body: req.method === 'POST' ? body : undefined }))
+      res.writeHead(r.status, { ...cors, 'Content-Type': 'application/json' })
+      return res.end(await r.text())
+    }
+    if (u.pathname === '/functions/v1/deactivate-company') {
+      const r = await deactivateCompany(new Request('http://fn/deactivate-company', { method: req.method, headers: req.headers, body: req.method === 'POST' ? body : undefined }))
       res.writeHead(r.status, { ...cors, 'Content-Type': 'application/json' })
       return res.end(await r.text())
     }

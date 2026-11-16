@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AiAnalysisCard } from '../../components/AiAnalysisCard'
 import { IndicatorsLegend, SectorIndicatorsTable, StatusDistribution, dt } from '../../components/indicators'
 import { Spinner } from '../../components/Spinner'
+import { CompanyActivation } from '../../components/CompanyActivation'
 import { EmptyState, ErrorBanner, Notice, SummaryCard } from '../../components/ui'
 import { getLatestAnalysis, type AiAnalysis } from '../../lib/aiAnalyses'
 import { clientTypeLabel, type ClientType } from '../../lib/companies'
@@ -116,7 +117,15 @@ export default function CompanyDetail() {
               <div className="h-12 w-64 animate-pulse rounded bg-slate-200" aria-hidden="true" />
             )}
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {c && (
+              <CompanyActivation
+                variant="button"
+                company={c}
+                onNotice={calc.setNotice}
+                onChanged={(active) => setCompany((old) => (old.data ? { ...old, data: { ...old.data, active } } : old))}
+              />
+            )}
             <button
               onClick={() => {
                 select(companyId)

@@ -97,6 +97,15 @@ npx supabase functions deploy generate-ai-analysis
 
 Opcional: `npx supabase secrets set AI_MODEL=<id do modelo>` (padrão `claude-sonnet-5-5`).
 
+```bash
+npx supabase functions deploy deactivate-company
+```
+
+Desativar uma empresa (ação do Master em `/master/companies`) grava `active=false`
+e bloqueia o login dos usuários dela no Auth; reativar desfaz os dois. Uma empresa
+marcada como inativa direto no banco também fica bloqueada (RLS + checagem do app),
+mas sem o bloqueio no Auth — prefira a ação da tela.
+
 As variáveis `SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY` são injetadas
 automaticamente pelo Supabase nas Edge Functions — não é preciso configurá-las.
 

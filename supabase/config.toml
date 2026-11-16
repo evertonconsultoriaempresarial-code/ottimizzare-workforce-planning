@@ -434,3 +434,6 @@ verify_jwt = true
 
 [functions.generate-ai-analysis]
 verify_jwt = true
+
+[functions.deactivate-company]
+verify_jwt = true

@@ -86,3 +86,25 @@ export async function updateClientType(companyId: string, clientType: ClientType
   if (error) throw error
   ensureAffected(data)
 }
+
+/** Em erro parcial a função informa o estado real da empresa (active), que a tela deve refletir. */
+export type ActivationResult = { ok: true; active: boolean } | { ok: false; message: string; active?: boolean }
+
+/**
+ * Desativa (active=false) ou reativa uma empresa-cliente pela Edge Function
+ * deactivate-company — que também bloqueia/libera o login dos usuários no Auth.
+ */
+export async function setCompanyActive(companyId: string, active: boolean): Promise<ActivationResult> {
+  const { data, error } = await requireSupabase().functions.invoke('deactivate-company', { body: { company_id: companyId, active } })
+  if (!error) return { ok: true, active: (data as { company: { active: boolean } }).company.active }
+  if (error instanceof FunctionsHttpError) {
+    try {
+      const body = (await error.context.json()) as { message?: string; company?: { active: boolean } }
+      if (body.message) return { ok: false, message: body.message, active: body.company?.active }
+    } catch {
+      /* corpo não-JSON */
+    }
+    if ((error.context as Response).status === 404) return { ok: false, message: 'Função deactivate-company não publicada neste ambiente. Contate a OTTIMIZZARE.' }
+  }
+  return { ok: false, message: `Não foi possível ${active ? 'reativar' : 'desativar'} a empresa. Verifique sua conexão e tente novamente.` }
+}

@@ -167,6 +167,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessError(null)
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
     if (!error) return { error: null }
+    // Usuário de empresa desativada: o Auth recusa com user_banned (deactivate-company)
+    if (error.code === 'user_banned') return { error: MSG_INACTIVE }
     // Mensagem genérica: não revela se o erro foi no e-mail ou na senha
     if (error.status === 400 || error.code === 'invalid_credentials') return { error: MSG_INVALID }
     return { error: MSG_NETWORK }

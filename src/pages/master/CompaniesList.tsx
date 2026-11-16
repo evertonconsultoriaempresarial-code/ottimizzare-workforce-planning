@@ -1,4 +1,5 @@
-import { ErrorBanner } from '../../components/ui'
+import { ErrorBanner, Notice, type NoticeValue } from '../../components/ui'
+import { CompanyActivation } from '../../components/CompanyActivation'
 import { useResponsiveTable } from '../../lib/useResponsiveTable'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -13,6 +14,7 @@ const dateFmt = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' })
 export default function CompaniesList() {
   const tableRef = useResponsiveTable<HTMLTableElement>()
   const [rows, setRows] = useState<CompanyRow[] | null>(null)
+  const [notice, setNotice] = useState<NoticeValue>(null)
   const [error, setError] = useState(false)
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<StatusFilter>('all')
@@ -63,6 +65,7 @@ export default function CompaniesList() {
         </Link>
       </div>
 
+      <Notice value={notice} onClose={() => setNotice(null)} />
       {created && (
         <p role="status" className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
           Empresa <strong>{created.name}</strong> cadastrada. O gestor já pode entrar com <strong>{created.email}</strong> e a senha
@@ -156,9 +159,16 @@ export default function CompaniesList() {
                         </td>
                         <td className="px-4 py-3 text-slate-600">{dateFmt.format(new Date(c.created_at))}</td>
                         <td className="px-4 py-3 text-right">
-                          <Link to={`/master/companies/${c.id}`} className="font-medium text-brand-500 hover:underline">
-                            Abrir
-                          </Link>
+                          <span className="inline-flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+                            <Link to={`/master/companies/${c.id}`} className="font-medium text-brand-500 hover:underline">
+                              Abrir
+                            </Link>
+                            <CompanyActivation
+                              company={c}
+                              onNotice={setNotice}
+                              onChanged={(active) => setRows((list) => (list ?? []).map((x) => (x.id === c.id ? { ...x, active } : x)))}
+                            />
+                          </span>
                         </td>
                       </tr>
                     ))}
