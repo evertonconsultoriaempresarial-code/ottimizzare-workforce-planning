@@ -14,7 +14,8 @@
     "skipLibCheck": true,
     "types": [
       "node"
-    ]
+    ],
+    "allowJs": true
   },
   "include": [
     "supabase/functions/_shared",
@@ -22,6 +23,7 @@
     "supabase/functions/*/prompt.ts",
     "supabase/functions/*/claude.ts",
     "tests/functions",
-    "src/lib/fetchWithTimeout.ts"
+    "src/lib/fetchWithTimeout.ts",
+    "tests/scenario/claude-live.mts"
   ]
 }

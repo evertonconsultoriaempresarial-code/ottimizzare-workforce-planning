@@ -371,6 +371,7 @@ function rpc(name, caller, args) {
 // ---------------------------------------------------------------- generate-ai-analysis
 // Roda o handler.ts REAL (autorização, 412, prompt, checagem das sugestões,
 // gravação). Só a chamada ao Claude é simulada: lê os dados do próprio prompt.
+let lastAiPrompt = null
 const AI_KIND = { 429: 'rate_limited', 529: 'overloaded', 504: 'timeout', 502: 'upstream', 500: 'not_configured' }
 const generateAiAnalysis = createAiHandler({
   async getCaller(authorization) {
@@ -398,7 +399,8 @@ const generateAiAnalysis = createAiHandler({
       }),
     }
   },
-  async callClaude(_system, user) {
+  async callClaude(system, user) {
+    lastAiPrompt = { system, user }
     await new Promise((r) => setTimeout(r, flags.aiDelayMs))
     if (flags.aiStatus) throw new AiServiceError(AI_KIND[flags.aiStatus] ?? 'upstream', 'falha simulada')
     const data = JSON.parse(user.slice(user.indexOf('<dados_empresa>') + 15, user.indexOf('</dados_empresa>')))
@@ -475,12 +477,23 @@ http
         employees: [...employees.values()].map((x) => ({ full_name: x.full_name, company_id: x.company_id, sector_id: x.sector_id, tasks_per_employee: x.tasks_per_employee })),
         conveniadas: [...conveniadas.values()].map((x) => ({ name: x.name, company_id: x.company_id, active: x.active })),
         aiCount: aiAnalyses.size,
+        lastAiPrompt,
         banned: [...users.values()].filter((x) => x.banned).map((x) => x.email),
         active: Object.fromEntries([...companies.values()].map((c) => [c.name, c.active])),
         companyTypes: Object.fromEntries([...companies.values()].map((c) => [c.name, c.client_type])),
         objects: [...objects.keys()],
         fnLog,
       })
+    // zera tudo, menos a OTTIMIZZARE e o Master (cenário ponta a ponta do zero)
+    if (u.pathname === '/__reset' && req.method === 'POST') {
+      const OTT_ID = 'a0000000-0000-0000-0000-00000000000a'
+      const MASTER_ID = 'aaaaaaaa-0000-0000-0000-000000000000'
+      for (const id of [...companies.keys()]) if (id !== OTT_ID) companies.delete(id)
+      for (const id of [...users.keys()]) if (id !== MASTER_ID) users.delete(id)
+      for (const id of [...profiles.keys()]) if (id !== MASTER_ID) profiles.delete(id)
+      for (const m of [sectors, employees, conveniadas, pops, objects, indicators, aiAnalyses]) m.clear()
+      return send(200, { ok: true })
+    }
     if (u.pathname === '/__company' && req.method === 'POST') {
       const { id, active } = JSON.parse(body || '{}')
       Object.assign(companies.get(id), { active })

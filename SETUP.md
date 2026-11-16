@@ -67,6 +67,12 @@ indicadores, painéis, estados de carregando/vazio/erro, matriz de acesso por pa
 e auditoria de responsividade (360 a 1440 px). Os testes de banco ficam em
 `db/tests/` (rodar no SQL Editor).
 
+Validação da análise da IA com a API **real** do Claude (cenário da Promed, ~US$ 0,02 por execução):
+
+```bash
+ANTHROPIC_API_KEY=<sua-chave> npm run test:ai-live
+```
+
 ## 5. Edge Functions (Supabase CLI)
 
 ```bash
@@ -119,6 +125,8 @@ db/verify.sql           checklist de tabelas, índices, CHECKs, functions, polic
 db/tests/rls_test.sql   teste de isolamento multi-tenant; roda em transação com rollback (não deixa dados)
 db/tests/storage_test.sql teste do bucket privado pops (pastas company_id/sector_id/); também com rollback
 db/tests/indicators_test.sql teste das RPCs dos indicadores OTZ (fórmulas, faixas, pré-condições, autorização)
+db/tests/e2e_promed_test.sql ponta a ponta no banco: Promed (555 conveniadas) + Clínica Vida, isolamento e indicadores
+                         (gerado de tests/scenario/promed.mjs com `npm run gen:e2e-sql`)
 docs/OTZ_CALCULO.md     fórmulas e PARÂMETROS a calibrar (horas por tarefa, faixas de status)
 src/lib/env.ts          leitura/validação das variáveis públicas
 src/lib/supabase.ts     cliente Supabase único (anon key)
