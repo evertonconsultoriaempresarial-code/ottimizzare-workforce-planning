@@ -1,6 +1,6 @@
 /**
  * fetch com tempo limite: sem isso, uma requisição que nunca responde deixa o
- * spinner girando para sempre. A análise da IA (API do Claude) e o upload de
+ * spinner girando para sempre. A análise da IA (OpenAI ou Claude) e o upload de
  * POPs ganham um limite maior.
  */
 export const TIMEOUTS = {

@@ -2,8 +2,8 @@
 # Deploy do backend no Supabase de produção: schema + verificação, 4 Edge
 # Functions, checagem do secret da Anthropic e geração do .env.production.
 #   SUPABASE_ACCESS_TOKEN=... SUPABASE_PROJECT_REF=... bash scripts/deploy-supabase.sh
-# A ANTHROPIC_API_KEY NÃO passa por aqui: cadastre-a você mesmo em
-# Supabase → Edge Functions → Secrets (ou: npx supabase secrets set ANTHROPIC_API_KEY=... --remote=<ref>).
+# A chave da IA NÃO passa por aqui: cadastre-a você mesmo em Supabase → Edge
+# Functions → Secrets — OPENAI_API_KEY (padrão) ou, com AI_PROVIDER=anthropic, ANTHROPIC_API_KEY.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${SUPABASE_ACCESS_TOKEN:?defina SUPABASE_ACCESS_TOKEN (Supabase → Account → Access Tokens)}"
@@ -27,11 +27,15 @@ node -e '
 echo "3/5 Publicando as Edge Functions…"
 $SB functions deploy $REMOTE --use-api --yes create-company-client upload-pop generate-ai-analysis deactivate-company
 
-echo "4/5 Conferindo o secret da Anthropic (generate-ai-analysis)…"
-if $SB secrets list $REMOTE -o json | grep -q '"ANTHROPIC_API_KEY"'; then
-  echo "   ANTHROPIC_API_KEY configurada"
+echo "4/5 Conferindo o secret da IA (generate-ai-analysis)…"
+SECRETS=$($SB secrets list $REMOTE -o json)
+KEY=OPENAI_API_KEY
+echo "$SECRETS" | grep -q '"AI_PROVIDER"' && echo "   AI_PROVIDER definido nos secrets — confira se a chave abaixo corresponde"
+[ "${AI_PROVIDER:-openai}" = anthropic ] && KEY=ANTHROPIC_API_KEY
+if echo "$SECRETS" | grep -q "\"$KEY\""; then
+  echo "   $KEY configurada"
 else
-  echo "   ATENÇÃO: ANTHROPIC_API_KEY ausente — a análise da IA vai responder 'não configurada'."
+  echo "   ATENÇÃO: $KEY ausente — a análise da IA vai responder 'não configurada'."
   echo "   Cadastre em Supabase → Edge Functions → Secrets e rode este script de novo."
 fi
 

@@ -1,16 +1,18 @@
 // Implementação real: leitura com o JWT do chamador (RLS), gravação com service
-// role (ai_analyses só aceita INSERT pelo backend — RS-19) e chamada ao Claude.
+// role (ai_analyses só aceita INSERT pelo backend — RS-19) e chamada à IA (OpenAI ou Claude).
 // Variáveis: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY (injetadas
-// pelo Supabase) e ANTHROPIC_API_KEY (secret: npx supabase secrets set ...).
-// Opcional: AI_MODEL (padrão claude-sonnet-5-5).
+// pelo Supabase) e a chave do provedor de IA (secret: npx supabase secrets set ...):
+//   AI_PROVIDER=openai (padrão)  → OPENAI_API_KEY      · AI_MODEL padrão gpt-5.4-mini
+//   AI_PROVIDER=anthropic        → ANTHROPIC_API_KEY   · AI_MODEL padrão claude-sonnet-5-5
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.119.0'
 import { bearerToken } from '../_shared/http.ts'
 import { generateWithClaude } from './claude.ts'
+import { generateWithOpenAI } from './openai.ts'
+import { DEFAULT_MODELS, type AiProvider } from './ai.ts'
 import type { Deps, SavedAnalysis } from './handler.ts'
 import type { SectorContext } from './prompt.ts'
 
-export const DEFAULT_MODEL = 'claude-sonnet-5-5'
 
 export function makeDeps(): Deps {
   const url = Deno.env.get('SUPABASE_URL')!
@@ -68,8 +70,12 @@ export function makeDeps(): Deps {
       }
     },
 
-    callClaude(system, user) {
-      return generateWithClaude({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') ?? '', model: Deno.env.get('AI_MODEL') || DEFAULT_MODEL }, system, user)
+    callAi(system, user) {
+      const provider: AiProvider = Deno.env.get('AI_PROVIDER') === 'anthropic' ? 'anthropic' : 'openai'
+      const model = Deno.env.get('AI_MODEL') || DEFAULT_MODELS[provider]
+      return provider === 'anthropic'
+        ? generateWithClaude({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') ?? '', model }, system, user)
+        : generateWithOpenAI({ apiKey: Deno.env.get('OPENAI_API_KEY') ?? '', model }, system, user)
     },
 
     async insertAnalysis(row) {

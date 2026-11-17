@@ -14,7 +14,7 @@
     "check:supabase": "node --env-file-if-exists=.env scripts/check-supabase.mjs",
     "test:e2e": "bash tests/e2e/run.sh",
     "test:functions": "node --test \"tests/functions/*.test.ts\"",
-    "test:ai-live": "node tests/scenario/claude-live.mts",
+    "test:ai-live": "node tests/scenario/ai-live.mts",
     "gen:e2e-sql": "node tests/scenario/gen-sql.mjs",
     "smoke:prod": "node scripts/smoke-prod.mjs"
   },
@@ -31,6 +31,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "openai": "^7.57.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.3.7"

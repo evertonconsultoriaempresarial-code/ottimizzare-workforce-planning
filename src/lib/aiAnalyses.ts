@@ -57,7 +57,7 @@ export const AI_MESSAGES = {
   forbidden: 'Você não tem permissão para solicitar análises desta empresa.',
   notDeployed: 'A análise da IA ainda não está disponível neste ambiente (a função generate-ai-analysis não foi publicada). Contate a OTTIMIZZARE.',
   busy: 'O serviço de IA está sobrecarregado no momento. Aguarde alguns minutos e tente novamente.',
-  badGateway: 'O serviço de IA (Claude) não respondeu corretamente. Tente novamente.',
+  badGateway: 'O serviço de IA não respondeu corretamente. Tente novamente.',
   timeout: 'A análise demorou mais que o esperado e foi interrompida. Tente novamente em instantes.',
   network: 'Sem conexão com o servidor. Verifique sua internet e tente novamente.',
   generic: 'Não foi possível gerar a análise da IA. Tente novamente.',

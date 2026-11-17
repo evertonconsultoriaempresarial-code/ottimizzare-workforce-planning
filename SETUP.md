@@ -67,10 +67,10 @@ indicadores, painéis, estados de carregando/vazio/erro, matriz de acesso por pa
 e auditoria de responsividade (360 a 1440 px). Os testes de banco ficam em
 `db/tests/` (rodar no SQL Editor).
 
-Validação da análise da IA com a API **real** do Claude (cenário da Promed, ~US$ 0,02 por execução):
+Validação da análise da IA com a API **real** (cenário da Promed, centavos por execução):
 
 ```bash
-ANTHROPIC_API_KEY=<sua-chave> npm run test:ai-live
+OPENAI_API_KEY=<sua-chave> npm run test:ai-live
 ```
 
 ## 5. Edge Functions (Supabase CLI)
@@ -91,17 +91,20 @@ npx supabase functions deploy create-company-client
 npx supabase functions deploy upload-pop
 ```
 
-A análise da IA precisa da chave da Anthropic como secret (nunca no `.env` do frontend):
+A análise da IA usa a OpenAI (ChatGPT) por padrão e precisa da chave como secret
+(nunca no `.env` do frontend):
 
 ```bash
-npx supabase secrets set ANTHROPIC_API_KEY=<sua-chave>
+npx supabase secrets set OPENAI_API_KEY=<sua-chave>
 ```
+
+Para voltar ao Claude: `AI_PROVIDER=anthropic` e `ANTHROPIC_API_KEY` nos secrets.
 
 ```bash
 npx supabase functions deploy generate-ai-analysis
 ```
 
-Opcional: `npx supabase secrets set AI_MODEL=<id do modelo>` (padrão `claude-sonnet-5-5`).
+Opcional: `npx supabase secrets set AI_MODEL=<id do modelo>` (padrão `gpt-5.4-mini`; com Claude, `claude-sonnet-5-5`).
 
 ```bash
 npx supabase functions deploy deactivate-company

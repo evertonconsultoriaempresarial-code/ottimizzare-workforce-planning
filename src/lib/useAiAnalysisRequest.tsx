@@ -3,7 +3,7 @@ import { Spinner } from '../components/Spinner'
 import { requestAnalysis, type AiAnalysis } from './aiAnalyses'
 
 /**
- * Pedido de análise da IA: chamada longa (API do Claude). Guarda o tempo
+ * Pedido de análise da IA: chamada longa (OpenAI ou Claude). Guarda o tempo
  * decorrido para mostrar o progresso e impede pedidos duplicados.
  */
 export function useAiAnalysisRequest(companyId: string | null, onDone: (a: AiAnalysis) => void) {

@@ -1,5 +1,6 @@
 {
   "imports": {
-    "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@1.8.0"
+    "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@1.8.0",
+    "openai": "npm:openai@7.57.0"
   }
 }

@@ -1,17 +1,21 @@
-// Validação com a API REAL do Claude: mesmo prompt (prompt.ts) e mesmo cliente
-// (claude.ts) da Edge Function generate-ai-analysis, com o cenário da Promed.
-// Custa uma chamada (~US$ 0,02). Uso:
-//   ANTHROPIC_API_KEY=... node tests/scenario/claude-live.mts
+// Validação com a API REAL da IA: mesmo prompt (prompt.ts) e mesmos clientes
+// (openai.ts / claude.ts) da Edge Function generate-ai-analysis, cenário da Promed.
+// Custa uma chamada (centavos de dólar). Uso:
+//   OPENAI_API_KEY=... npm run test:ai-live                         (padrão: OpenAI)
+//   AI_PROVIDER=anthropic ANTHROPIC_API_KEY=... npm run test:ai-live
 import { PROMED, expected } from './promed.mjs'
 import { SYSTEM_PROMPT, buildUserPrompt, sanitizeOutput, type AnalysisContext } from '../../supabase/functions/generate-ai-analysis/prompt.ts'
-import { generateWithClaude, AiServiceError } from '../../supabase/functions/generate-ai-analysis/claude.ts'
+import { generateWithClaude } from '../../supabase/functions/generate-ai-analysis/claude.ts'
+import { generateWithOpenAI } from '../../supabase/functions/generate-ai-analysis/openai.ts'
+import { AiServiceError, DEFAULT_MODELS, type AiProvider } from '../../supabase/functions/generate-ai-analysis/ai.ts'
 
 type Expected = {
   name: string; missing: string[]; clients_per_employee?: number; operational_load?: number
   documental_complexity?: number; available_productive_hours?: number; occupancy_index?: number; status?: string
 }
 type Sector = { name: string; tasks: number[] }
-const model = process.env.AI_MODEL || 'claude-sonnet-5-5'
+const provider: AiProvider = process.env.AI_PROVIDER === 'anthropic' ? 'anthropic' : 'openai'
+const model = process.env.AI_MODEL || DEFAULT_MODELS[provider]
 const ctx: AnalysisContext = {
   company: { name: PROMED.name, client_type: PROMED.client_type as 'b2b' },
   activeConveniadas: PROMED.activeConveniadas,
@@ -40,7 +44,10 @@ const check = (ok: boolean, msg: string, extra = '') => {
 const t0 = Date.now()
 let result
 try {
-  result = await generateWithClaude({ apiKey: process.env.ANTHROPIC_API_KEY ?? '', baseURL: process.env.ANTHROPIC_BASE_URL || undefined, model, maxRetries: 1 }, SYSTEM_PROMPT, buildUserPrompt(ctx))
+  result =
+    provider === 'anthropic'
+      ? await generateWithClaude({ apiKey: process.env.ANTHROPIC_API_KEY ?? '', baseURL: process.env.ANTHROPIC_BASE_URL || undefined, model, maxRetries: 1 }, SYSTEM_PROMPT, buildUserPrompt(ctx))
+      : await generateWithOpenAI({ apiKey: process.env.OPENAI_API_KEY ?? '', baseURL: process.env.OPENAI_BASE_URL || undefined, model, maxRetries: 1 }, SYSTEM_PROMPT, buildUserPrompt(ctx))
 } catch (e) {
   console.log(`FAIL chamada à API: ${e instanceof AiServiceError ? `${e.kind}: ${e.message}` : e}`)
   process.exit(1)
@@ -50,7 +57,7 @@ const checked = sanitizeOutput(result.output, ctx)
 const byId = new Map(ctx.sectors.map((s) => [s.id, s]))
 
 console.log(`\nmodelo: ${result.model} · ${seconds.toFixed(1)} s · ${result.usage.input_tokens} tokens de entrada, ${result.usage.output_tokens} de saída`)
-console.log(`custo aproximado (US$ 2 / 10 por milhão): US$ ${((result.usage.input_tokens * 2 + result.usage.output_tokens * 10) / 1e6).toFixed(4)}\n`)
+console.log(`provedor: ${provider} · tokens: ${result.usage.input_tokens + result.usage.output_tokens} (custo conforme a tabela de preços do provedor para ${result.model})\n`)
 check(checked !== null, 'resposta no formato do schema (summary + redistribution_suggestions)')
 if (!checked) process.exit(1)
 const { summary, redistribution_suggestions: sugg } = checked.output
@@ -72,5 +79,5 @@ for (const s of sugg) moved.set(s.from_sector_id, (moved.get(s.from_sector_id) ?
 check([...moved].every(([id, n]) => n <= byId.get(id)!.employees - 1), 'no total, nenhum setor de origem fica vazio')
 check(!/contrat/i.test(sugg.map((s) => s.reason).join(' ')), 'sugestões não propõem contratação (redistribuir sem aumentar o quadro)')
 
-console.log(`\n${failures ? `${failures} falha(s)` : process.env.ANTHROPIC_BASE_URL ? 'análise validada (API em ANTHROPIC_BASE_URL)' : 'análise da IA validada com a API real'}`)
+console.log(`\n${failures ? `${failures} falha(s)` : process.env.ANTHROPIC_BASE_URL || process.env.OPENAI_BASE_URL ? 'análise validada (API simulada em *_BASE_URL)' : `análise da IA validada com a API real (${provider})`}`)
 process.exit(failures ? 1 : 0)

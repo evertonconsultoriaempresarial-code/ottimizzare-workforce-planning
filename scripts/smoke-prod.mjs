@@ -3,7 +3,7 @@
 // (só chave anon + login do Master; nunca a service role):
 //   site no ar e rotas da SPA · login do Master · create-company-client · login
 //   do gestor · cadastros sob RLS · upload-pop · cálculo dos indicadores (valores
-//   conferidos) · generate-ai-analysis com o Claude · isolamento · deactivate-company
+//   conferidos) · generate-ai-analysis com a IA · isolamento · deactivate-company
 // Cria a empresa "Teste de implantação <data>" e a DESATIVA no fim (fica inativa).
 //
 // Uso:
@@ -115,7 +115,7 @@ await step('calculate_company_indicators: 5 indicadores e status corretos', asyn
   return got.join(' · ')
 })
 if (env('SKIP_AI') !== '1')
-  await step('generate-ai-analysis: diagnóstico do Claude gravado em ai_analyses', async () => {
+  await step('generate-ai-analysis: diagnóstico da IA gravado em ai_analyses', async () => {
     const { data, error } = await g.functions.invoke('generate-ai-analysis', { body: { company_id: company.id } })
     must(!error, await fnError(error))
     must(data.analysis.summary.length > 50, 'diagnóstico vazio')

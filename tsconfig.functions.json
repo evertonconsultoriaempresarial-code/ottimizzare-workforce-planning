@@ -24,6 +24,8 @@
     "supabase/functions/*/claude.ts",
     "tests/functions",
     "src/lib/fetchWithTimeout.ts",
-    "tests/scenario/claude-live.mts"
+    "tests/scenario/ai-live.mts",
+    "supabase/functions/*/openai.ts",
+    "supabase/functions/*/ai.ts"
   ]
 }

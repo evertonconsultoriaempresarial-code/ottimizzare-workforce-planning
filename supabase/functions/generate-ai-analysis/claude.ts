@@ -1,31 +1,15 @@
-// Chamada à API do Claude (Anthropic) com o SDK oficial.
+// Chamada à API do Claude (Anthropic) com o SDK oficial — provedor alternativo (AI_PROVIDER=anthropic).
 // No Deno o import "@anthropic-ai/sdk" é resolvido pelo deno.json desta função;
 // nos testes (Node) vem de node_modules — o mesmo código roda nos dois.
 
 import Anthropic from '@anthropic-ai/sdk'
 import { ANALYSIS_SCHEMA } from './prompt.ts'
+import { AiServiceError, type AiConfig, type AiResult } from './ai.ts'
 
-export type ClaudeConfig = {
-  apiKey: string
-  model: string
-  baseURL?: string
-  /** por tentativa; com 1 retry o total fica abaixo dos 120 s que o app espera */
-  timeoutMs?: number
-  maxRetries?: number
-}
-
-export type AiErrorKind = 'not_configured' | 'rate_limited' | 'overloaded' | 'timeout' | 'refused' | 'bad_output' | 'upstream'
-
-export class AiServiceError extends Error {
-  kind: AiErrorKind
-  constructor(kind: AiErrorKind, message: string) {
-    super(message)
-    this.kind = kind
-    this.name = 'AiServiceError'
-  }
-}
-
-export type ClaudeResult = { output: unknown; model: string; usage: { input_tokens: number; output_tokens: number } }
+export { AiServiceError } from './ai.ts'
+export type { AiErrorKind } from './ai.ts'
+export type ClaudeConfig = AiConfig
+export type ClaudeResult = AiResult
 
 export async function generateWithClaude(cfg: ClaudeConfig, system: string, user: string): Promise<ClaudeResult> {
   if (!cfg.apiKey) throw new AiServiceError('not_configured', 'ANTHROPIC_API_KEY não configurada')

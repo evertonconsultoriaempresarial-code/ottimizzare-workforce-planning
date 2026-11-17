@@ -26,7 +26,7 @@ function fake(overrides: Partial<Deps> = {}) {
   const deps: Deps = {
     getCaller: async (a) => (a === AUTH ? { userId: 'u-gestor' } : null),
     loadContext: async (_a, id) => (id === PROMED ? ctx() : null),
-    callClaude: async (system, user) => {
+    callAi: async (system, user) => {
       calls.system = system
       calls.user = user
       return {
@@ -103,7 +103,7 @@ test('erros do serviço de IA viram status e mensagens claras', async () => {
     ['not_configured', 500, /não está configurada/],
   ]
   for (const [kind, status, msg] of cases) {
-    const { deps, calls } = fake({ callClaude: async () => { throw new AiServiceError(kind, 'x') } })
+    const { deps, calls } = fake({ callAi: async () => { throw new AiServiceError(kind, 'x') } })
     const res = await post(deps, { company_id: PROMED })
     assert.equal(res.status, status, kind)
     assert.match((await res.json()).message, msg, kind)
@@ -112,7 +112,7 @@ test('erros do serviço de IA viram status e mensagens claras', async () => {
 })
 
 test('saída fora do formato → 502; falha ao gravar → 500', async () => {
-  const bad = fake({ callClaude: async () => ({ model: 'm', usage: { input_tokens: 1, output_tokens: 1 }, output: { summary: '' } }) })
+  const bad = fake({ callAi: async () => ({ model: 'm', usage: { input_tokens: 1, output_tokens: 1 }, output: { summary: '' } }) })
   assert.equal((await post(bad.deps, { company_id: PROMED })).status, 502)
   const noSave = fake({ insertAnalysis: async () => { throw new Error('db') } })
   const res = await post(noSave.deps, { company_id: PROMED })

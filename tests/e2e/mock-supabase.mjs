@@ -406,7 +406,7 @@ const generateAiAnalysis = createAiHandler({
       }),
     }
   },
-  async callClaude(system, user) {
+  async callAi(system, user) {
     lastAiPrompt = { system, user }
     await new Promise((r) => setTimeout(r, flags.aiDelayMs))
     if (flags.aiStatus) throw new AiServiceError(AI_KIND[flags.aiStatus] ?? 'upstream', 'falha simulada')
