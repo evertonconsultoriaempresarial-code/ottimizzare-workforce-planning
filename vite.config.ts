@@ -9,6 +9,14 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   return {
     plugins: [react(), tailwindcss()],
+    // Demonstração (DEMO_BACKEND=http://127.0.0.1:54321): o servidor do app repassa as
+    // chamadas do Supabase ao backend simulado, no mesmo endereço do app.
+    server: env.DEMO_BACKEND
+      ? {
+          allowedHosts: true,
+          proxy: Object.fromEntries(['/auth/v1', '/rest/v1', '/functions/v1', '/storage/v1'].map((p) => [p, { target: env.DEMO_BACKEND, changeOrigin: true }])),
+        }
+      : undefined,
     define: {
       'import.meta.env.SUPABASE_URL': JSON.stringify(env.SUPABASE_URL ?? ''),
       'import.meta.env.SUPABASE_ANON_KEY': JSON.stringify(env.SUPABASE_ANON_KEY ?? ''),

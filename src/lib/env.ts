@@ -37,7 +37,9 @@ export function validatePublicEnv(url: string, anonKey: string): string[] {
   return problems
 }
 
-const rawUrl = (import.meta.env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '')
+// "same-origin": o backend responde no mesmo endereço do app (demonstração com proxy do Vite)
+const configuredUrl = (import.meta.env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '')
+const rawUrl = configuredUrl === 'same-origin' && typeof window !== 'undefined' ? window.location.origin : configuredUrl
 const rawKey = (import.meta.env.SUPABASE_ANON_KEY ?? '').trim()
 
 export const envProblems = validatePublicEnv(rawUrl, rawKey)
