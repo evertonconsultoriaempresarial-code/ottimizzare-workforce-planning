@@ -16,10 +16,13 @@ export default defineConfig(({ mode }) => {
           allowedHosts: true,
           proxy: Object.fromEntries(['/auth/v1', '/rest/v1', '/functions/v1', '/storage/v1'].map((p) => [p, { target: env.DEMO_BACKEND, changeOrigin: true }])),
         }
-      : undefined,
+      : { host: '::', port: 8080 }, // porta usada pelo preview do Lovable
     define: {
-      'import.meta.env.SUPABASE_URL': JSON.stringify(env.SUPABASE_URL ?? ''),
-      'import.meta.env.SUPABASE_ANON_KEY': JSON.stringify(env.SUPABASE_ANON_KEY ?? ''),
+      // No Lovable Cloud as variáveis vêm como VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY.
+      'import.meta.env.SUPABASE_URL': JSON.stringify(env.SUPABASE_URL || env.VITE_SUPABASE_URL || ''),
+      'import.meta.env.SUPABASE_ANON_KEY': JSON.stringify(
+        env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_ANON_KEY || '',
+      ),
     },
   }
 })
