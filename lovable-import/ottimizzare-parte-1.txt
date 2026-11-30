@@ -1,0 +1,1989 @@
+=== FILE: src/components/indicators.tsx ===
+````
+// Componentes de indicadores OTZ compartilhados por /indicators, /dashboard e
+// /master/companies/:companyId.
+import { Spinner } from './Spinner'
+import { useResponsiveTable } from '../lib/useResponsiveTable'
+import { OTZ, statusLabel, type SectorIndicators, type Status } from '../lib/indicators'
+
+export const dt = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+export const n2 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 })
+export const pct = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 })
+
+export const statusCls: Record<Status, string> = {
+  overload: 'bg-red-100 text-red-800',
+  balanced: 'bg-emerald-100 text-emerald-800',
+  idle: 'bg-amber-100 text-amber-800',
+}
+
+/** Badge Sobrecarga / Equilíbrio / Ociosidade (ou "não calculado"). */
+export function StatusBadge({ status }: { status: Status | null | undefined }) {
+  if (!status) return <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-slate-500">Não calculado</span>
+  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${statusCls[status]}`}>{statusLabel[status]}</span>
+}
+
+/** Barra do índice de ocupação, colorida pelo status. */
+export function OccupancyBar({ value, status, className = 'w-20' }: { value: number; status: Status | null; className?: string }) {
+  return (
+    <span className={`block h-1.5 overflow-hidden rounded-full bg-slate-100 ${className}`} aria-hidden="true">
+      <span
+        className={`block h-full ${status === 'overload' ? 'bg-red-500' : status === 'idle' ? 'bg-amber-400' : 'bg-emerald-500'}`}
+        style={{ width: `${Math.min(100, value * 100)}%` }}
+      />
+    </span>
+  )
+}
+
+/** Tabela dos 5 indicadores por setor. Sem onCalc, não mostra a coluna de ação. */
+export function SectorIndicatorsTable({
+  sectors,
+  running = null,
+  onCalc,
+}: {
+  sectors: SectorIndicators[] | null
+  running?: string | null
+  onCalc?: (s: SectorIndicators) => void
+}) {
+  const tableRef = useResponsiveTable<HTMLTableElement>()
+  const cols = onCalc ? 8 : 7
+  return (
+    <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <table ref={tableRef} className="rtable w-full min-w-[900px] text-left text-sm" aria-busy={!sectors || undefined}>
+        <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
+          <tr>
+            <th className="px-4 py-3">Setor</th>
+            <th className="px-4 py-3 text-right">Clientes / colab.</th>
+            <th className="px-4 py-3 text-right">Carga operacional</th>
+            <th className="px-4 py-3 text-right">Complex. documental</th>
+            <th className="px-4 py-3 text-right">Horas produtivas</th>
+            <th className="px-4 py-3 text-right">Ocupação</th>
+            <th className="px-4 py-3">Status</th>
+            {onCalc && <th className="px-4 py-3 text-right">Ação</th>}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {!sectors
+            ? Array.from({ length: 3 }, (_, i) => (
+                <tr key={i} aria-hidden="true">
+                  {Array.from({ length: cols }, (_, j) => (
+                    <td key={j} className="px-4 py-3">
+                      <div className="h-4 animate-pulse rounded bg-slate-200" />
+                    </td>
+                  ))}
+                </tr>
+              ))
+            : sectors.map((s) => <SectorRow key={s.id} s={s} running={running} onCalc={onCalc && (() => onCalc(s))} />)}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function SectorRow({ s, running, onCalc }: { s: SectorIndicators; running: string | null; onCalc?: () => void }) {
+  const l = s.latest
+  const slack = l && l.available_productive_hours !== null && l.occupancy_index !== null ? l.available_productive_hours * (1 - l.occupancy_index) : null
+  const dash = <span className="text-slate-300">—</span>
+  return (
+    <tr className="align-top">
+      <td className="px-4 py-3">
+        <p className="font-medium text-slate-900">{s.name}</p>
+        {l ? (
+          <p className="text-xs text-slate-500">
+            {dt.format(new Date(l.calculated_at))} · {s.history} {s.history === 1 ? 'cálculo' : 'cálculos'}
+          </p>
+        ) : (
+          <p className="text-xs text-slate-500">Ainda não calculado</p>
+        )}
+        {s.missing.length > 0 && (
+          <p className="mt-1 max-w-56 text-xs text-amber-700" data-testid="missing">
+            Complete os cadastros do setor antes de calcular: falta {s.missing.join(', ')}
+          </p>
+        )}
+      </td>
+      <td className="px-4 py-3 text-right tabular-nums">{l?.clients_per_employee !== null && l ? n2.format(l.clients_per_employee) : dash}</td>
+      <td className="px-4 py-3 text-right tabular-nums">{l?.operational_load ?? dash}</td>
+      <td className="px-4 py-3 text-right tabular-nums">{l?.documental_complexity ?? dash}</td>
+      <td className="px-4 py-3 text-right tabular-nums">
+        {l?.available_productive_hours !== null && l ? (
+          <span className="inline-flex flex-col items-end">
+            <span>{n2.format(l.available_productive_hours)} h</span>
+            {slack !== null && (
+              <span className={`block text-xs ${slack < 0 ? 'text-red-600' : 'text-slate-500'}`}>
+                {slack < 0 ? `déficit de ${n2.format(-slack)} h` : `folga de ${n2.format(slack)} h`}
+              </span>
+            )}
+          </span>
+        ) : (
+          dash
+        )}
+      </td>
+      <td className="px-4 py-3 text-right tabular-nums">
+        {l?.occupancy_index !== null && l ? (
+          <span className="inline-flex flex-col items-end">
+            <span>{pct.format(l.occupancy_index)}</span>
+            <OccupancyBar value={l.occupancy_index} status={l.status} className="mt-1 w-20" />
+          </span>
+        ) : (
+          dash
+        )}
+      </td>
+      <td className="px-4 py-3">
+        {l?.status ? <StatusBadge status={l.status} /> : dash}
+      </td>
+      {onCalc && (
+        <td className="px-4 py-3 text-right">
+          <button
+            onClick={onCalc}
+            disabled={running !== null || s.missing.length > 0}
+            title={s.missing.length ? `Falta: ${s.missing.join(', ')}` : undefined}
+            className="inline-flex items-center gap-1.5 font-medium whitespace-nowrap text-brand-500 hover:underline disabled:cursor-not-allowed disabled:text-slate-300 disabled:no-underline"
+          >
+            {running === s.id && <Spinner className="size-3.5" />}
+            Calcular
+          </button>
+        </td>
+      )}
+    </tr>
+  )
+}
+
+export function IndicatorsLegend() {
+  return (
+    <details className="mt-6 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
+      <summary className="cursor-pointer font-medium text-slate-800">Como os indicadores são calculados</summary>
+      <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+        <div><dt className="font-medium text-slate-800">Clientes por colaborador</dt><dd>Conveniadas ativas da empresa ÷ colaboradores do setor.</dd></div>
+        <div><dt className="font-medium text-slate-800">Carga operacional</dt><dd>Soma das tarefas mapeadas dos colaboradores do setor.</dd></div>
+        <div><dt className="font-medium text-slate-800">Complexidade documental</dt><dd>Quantidade de POPs do setor.</dd></div>
+        <div><dt className="font-medium text-slate-800">Horas produtivas disponíveis</dt><dd>Horas produtivas diárias do setor; ao lado, a folga ou déficit frente à demanda.</dd></div>
+        <div className="sm:col-span-2">
+          <dt className="font-medium text-slate-800">Índice de ocupação</dt>
+          <dd>Demanda ÷ capacidade instalada. Demanda = carga operacional × {n2.format(OTZ.hoursPerTask)} h por tarefa; capacidade = horas produtivas diárias.</dd>
+        </div>
+      </dl>
+      <ul className="mt-3 flex flex-wrap gap-3">
+        <li><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${statusCls.overload}`}>Sobrecarga</span> ocupação acima de {pct.format(OTZ.overloadAbove)}</li>
+        <li><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${statusCls.balanced}`}>Equilíbrio</span> de {pct.format(OTZ.idleBelow)} a {pct.format(OTZ.overloadAbove)}</li>
+        <li><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${statusCls.idle}`}>Ociosidade</span> abaixo de {pct.format(OTZ.idleBelow)}</li>
+      </ul>
+      <p className="mt-3 text-xs text-slate-400">
+        Tempo por tarefa e faixas de corte são parâmetros da metodologia OTZ em calibração com a OTTIMIZZARE (docs/OTZ_CALCULO.md).
+      </p>
+    </details>
+  )
+}
+
+/** "2 Sobrecarga · 1 Equilíbrio · 0 Ociosidade" a partir do último snapshot de cada setor. */
+export function StatusDistribution({ sectors }: { sectors: SectorIndicators[] }) {
+  const count = (st: Status) => sectors.filter((s) => s.latest?.status === st).length
+  const pending = sectors.filter((s) => !s.latest).length
+  return (
+    <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-600" aria-label="Setores por status">
+      {(['overload', 'balanced', 'idle'] as const).map((st) => (
+        <li key={st} className="flex items-center gap-1.5">
+          <strong className="text-base text-slate-900 tabular-nums">{count(st)}</strong>
+          <StatusBadge status={st} />
+        </li>
+      ))}
+      {pending > 0 && (
+        <li className="flex items-center gap-1.5">
+          <strong className="text-base text-slate-900 tabular-nums">{pending}</strong>
+          <StatusBadge status={null} />
+        </li>
+      )}
+    </ul>
+  )
+}
+
+const statusOrder: Record<string, number> = { overload: 0, balanced: 1, idle: 2 }
+
+/** Lista compacta de setores com status e ocupação (sobrecarga primeiro). */
+export function SectorStatusList({ sectors }: { sectors: SectorIndicators[] }) {
+  const sorted = [...sectors].sort(
+    (a, b) => (statusOrder[a.latest?.status ?? ''] ?? 3) - (statusOrder[b.latest?.status ?? ''] ?? 3) || a.name.localeCompare(b.name, 'pt-BR'),
+  )
+  return (
+    <ul className="divide-y divide-slate-100" aria-label="Status por setor">
+      {sorted.map((s) => (
+        <li key={s.id} className="flex items-center justify-between gap-3 py-2.5" data-sector={s.name}>
+          <div className="min-w-0">
+            <p className="truncate font-medium text-slate-900">{s.name}</p>
+            <p className="text-xs text-slate-500">
+              {s.latest?.occupancy_index != null ? `Ocupação ${pct.format(s.latest.occupancy_index)}` : s.missing.length ? `Falta ${s.missing.join(', ')}` : 'Pronto para calcular'}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <StatusBadge status={s.latest?.status} />
+            {s.latest?.occupancy_index != null && <OccupancyBar value={s.latest.occupancy_index} status={s.latest.status} className="w-16" />}
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+````
+=== FILE: src/components/ui.tsx ===
+````
+// Componentes de UI compartilhados pelas telas de cadastro.
+import { useEffect, useRef, type FormEvent, type ReactNode } from 'react'
+import { useResponsiveTable } from '../lib/useResponsiveTable'
+import { Spinner } from './Spinner'
+
+export function PageHeader({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 className="text-xl font-bold text-brand-900">{title}</h1>
+        {description && <p className="mt-1 text-sm text-slate-600">{description}</p>}
+      </div>
+      {action}
+    </div>
+  )
+}
+
+export function PrimaryButton({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      {...props}
+      className={`rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-900 disabled:cursor-not-allowed disabled:opacity-50 ${props.className ?? ''}`}
+    >
+      {children}
+    </button>
+  )
+}
+
+export type NoticeValue = { kind: 'ok' | 'error'; text: string } | null
+
+export function Notice({ value, onClose }: { value: NoticeValue; onClose: () => void }) {
+  if (!value) return null
+  return (
+    <p
+      role={value.kind === 'error' ? 'alert' : 'status'}
+      className={`mt-4 flex items-start justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${
+        value.kind === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-700'
+      }`}
+    >
+      {value.text}
+      <button onClick={onClose} aria-label="Fechar aviso" className="opacity-60 hover:opacity-100">
+        ✕
+      </button>
+    </p>
+  )
+}
+
+export function ErrorBanner({ text, onRetry, hint = 'Verifique sua conexão e tente novamente. Se o problema continuar, contate a OTTIMIZZARE.' }: { text: string; onRetry: () => void; hint?: string }) {
+  return (
+    <div role="alert" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      <span>
+        <strong className="block font-semibold">{text}</strong>
+        {hint && <span className="text-red-600/90">{hint}</span>}
+      </span>
+      <button onClick={onRetry} className="rounded-md border border-red-300 bg-white px-3 py-1.5 font-medium hover:bg-red-100">
+        Tentar novamente
+      </button>
+    </div>
+  )
+}
+
+export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+      <svg viewBox="0 0 48 48" className="mx-auto size-12 text-slate-300" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <rect x="8" y="10" width="32" height="28" rx="3" />
+        <path d="M8 18h32M16 26h16M16 32h10" strokeLinecap="round" />
+      </svg>
+      <p className="mt-3 font-medium text-slate-700">{title}</p>
+      <div className="mx-auto mt-1 flex max-w-md flex-col items-center text-sm text-slate-500">{children}</div>
+    </div>
+  )
+}
+
+/** Tabela com cabeçalho, skeleton enquanto rows === null e linha de "sem resultados". */
+export function DataTable({
+  headers,
+  loading,
+  emptyText,
+  isEmpty,
+  minWidth = 560,
+  children,
+}: {
+  headers: Array<{ label: string; align?: 'right' }>
+  loading: boolean
+  isEmpty: boolean
+  emptyText: string
+  minWidth?: number
+  children: ReactNode
+}) {
+  const ref = useResponsiveTable<HTMLTableElement>()
+  return (
+    <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <table ref={ref} className="rtable w-full text-left text-sm" style={{ minWidth }} aria-busy={loading || undefined}>
+        <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
+          <tr>
+            {headers.map((h) => (
+              <th key={h.label} className={`px-4 py-3 ${h.align === 'right' ? 'text-right' : ''}`}>
+                {h.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {loading
+            ? Array.from({ length: 4 }, (_, i) => (
+                <tr key={i} aria-hidden="true">
+                  {headers.map((h) => (
+                    <td key={h.label} className="px-4 py-3">
+                      <div className="h-4 animate-pulse rounded bg-slate-200" />
+                    </td>
+                  ))}
+                </tr>
+              ))
+            : children}
+          {!loading && isEmpty && (
+            <tr>
+              <td colSpan={headers.length} className="px-4 py-8 text-center text-slate-500">
+                {emptyText}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** Ações de linha com exclusão confirmada inline ("Excluir? Sim / Não"). */
+export function RowActions({
+  busy,
+  confirming,
+  onEdit,
+  onAskDelete,
+  onConfirmDelete,
+  onCancelDelete,
+  deleteLabel = 'Excluir',
+  deleteDisabledReason,
+  extra,
+}: {
+  busy: boolean
+  confirming: boolean
+  onEdit: () => void
+  onAskDelete: () => void
+  onConfirmDelete: () => void
+  onCancelDelete: () => void
+  deleteLabel?: string
+  deleteDisabledReason?: string
+  extra?: ReactNode
+}) {
+  if (busy) return <Spinner className="ml-auto size-4 text-slate-400" />
+  if (confirming)
+    return (
+      <span className="inline-flex items-center gap-2">
+        <span className="text-slate-600">{deleteLabel}?</span>
+        <button onClick={onConfirmDelete} className="font-semibold text-red-600 hover:underline">
+          Sim
+        </button>
+        <button onClick={onCancelDelete} className="text-slate-500 hover:underline">
+          Não
+        </button>
+      </span>
+    )
+  return (
+    <span className="inline-flex gap-4">
+      <button onClick={onEdit} className="font-medium text-brand-500 hover:underline">
+        Editar
+      </button>
+      {extra}
+      <button
+        onClick={onAskDelete}
+        disabled={Boolean(deleteDisabledReason)}
+        title={deleteDisabledReason}
+        className="font-medium text-red-600 hover:underline disabled:cursor-not-allowed disabled:text-slate-300 disabled:no-underline"
+      >
+        {deleteLabel}
+      </button>
+    </span>
+  )
+}
+
+/** Janela modal com formulário (vira "folha" de baixo no celular). Esc fecha. */
+export function FormDialog({
+  title,
+  description,
+  error,
+  submitting,
+  canSubmit,
+  submitLabel,
+  onSubmit,
+  onClose,
+  children,
+}: {
+  title: string
+  description?: string
+  error: string | null
+  submitting: boolean
+  canSubmit: boolean
+  submitLabel: string
+  onSubmit: () => void
+  onClose: () => void
+  children: ReactNode
+}) {
+  const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    formRef.current?.querySelector<HTMLElement>('input, select, textarea')?.focus()
+  }, [])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !submitting && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose, submitting])
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
+      <button aria-label="Fechar" tabIndex={-1} className="absolute inset-0 bg-slate-900/50" onClick={() => !submitting && onClose()} />
+      <form
+        ref={formRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        noValidate
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault()
+          if (canSubmit && !submitting) onSubmit()
+        }}
+        className="relative max-h-[90vh] w-full overflow-y-auto rounded-t-2xl bg-white p-6 shadow-xl sm:max-w-lg sm:rounded-2xl"
+      >
+        <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
+        {description && <p className="mt-1 text-sm text-slate-500">{description}</p>}
+        {error && (
+          <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {error}
+          </p>
+        )}
+        <div className="mt-5 space-y-4">{children}</div>
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <button type="button" onClick={onClose} disabled={submitting} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50">
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={!canSubmit || submitting}
+            className="flex items-center gap-2 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-900 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {submitting && <Spinner />}
+            {submitting ? 'Salvando…' : submitLabel}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+export const inputCls = (err?: string) =>
+  `mt-1 block w-full rounded-lg border bg-white px-3 py-2 text-slate-900 outline-none focus:ring-2 disabled:bg-slate-50 ${
+    err ? 'border-red-400 focus:ring-red-500/30' : 'border-slate-300 focus:border-brand-500 focus:ring-brand-500/30'
+  }`
+
+export function Field({ id, label, error, hint, children }: { id: string; label: string; error?: string; hint?: string; children: ReactNode }) {
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm font-medium text-slate-700">
+        {label}
+      </label>
+      {children}
+      {hint && !error && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+    </div>
+  )
+}
+
+export function SummaryCard({ label, value, hint }: { label: string; value: number | null | undefined; hint?: string }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
+      <p className="text-sm text-slate-600">{label}</p>
+      {value === undefined ? (
+        <div className="mt-2 h-7 w-12 animate-pulse rounded bg-slate-200" aria-hidden="true" />
+      ) : (
+        <p className="mt-1 text-2xl font-bold text-brand-900">{value === null ? '—' : value.toLocaleString('pt-BR')}</p>
+      )}
+      {hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}
+    </div>
+  )
+}
+
+````
+=== FILE: src/index.css ===
+````
+@import "tailwindcss";
+
+/* Identidade base OTTIMIZZARE — ajustar quando houver manual de marca */
+@theme {
+  --color-brand-900: #0b1f3a;
+  --color-brand-700: #163a6b;
+  --color-brand-500: #2563eb;
+  --color-brand-100: #e6eefb;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  @apply bg-slate-50 text-slate-900 antialiased;
+}
+
+/* ---------------------------------------------------------------------------
+   Tabelas responsivas: abaixo de 640 px cada linha vira um cartão com
+   "rótulo: valor" (rótulos vêm de data-label — ver useResponsiveTable).
+--------------------------------------------------------------------------- */
+@media (max-width: 639px) {
+  .rtable {
+    min-width: 0 !important;
+  }
+  .rtable thead {
+    display: none;
+  }
+  .rtable,
+  .rtable tbody,
+  .rtable tr,
+  .rtable td {
+    display: block;
+    width: 100%;
+  }
+  .rtable tbody tr {
+    padding: 0.75rem 1rem;
+  }
+  .rtable td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    padding: 0.2rem 0 !important;
+    text-align: right !important;
+    max-width: none !important;
+    white-space: normal !important;
+  }
+  .rtable td[data-label]:not(.rt-title):not(.rt-actions)::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    text-align: left;
+    font-size: 0.8125rem;
+    color: var(--color-slate-500);
+  }
+  .rtable td > * {
+    min-width: 0;
+  }
+  .rtable td.rt-title {
+    display: block;
+    text-align: left !important;
+    font-size: 1rem;
+    padding-bottom: 0.35rem !important;
+  }
+  .rtable td.rt-actions {
+    justify-content: flex-start;
+    padding-top: 0.5rem !important;
+    margin-top: 0.25rem;
+    border-top: 1px dashed var(--color-slate-200);
+  }
+  /* alvos de toque confortáveis nas ações do cartão */
+  .rtable td.rt-actions button,
+  .rtable td.rt-actions a {
+    min-height: 2.5rem;
+    display: inline-flex;
+    align-items: center;
+  }
+  .rtable td.rt-full {
+    text-align: center !important;
+    justify-content: center;
+  }
+  /* barras/elementos alinhados à direita no desktop ficam à direita no cartão */
+  .rtable td .sm\:ml-auto {
+    margin-left: auto;
+  }
+}
+
+````
+=== FILE: src/main.tsx ===
+````
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { BrowserRouter } from 'react-router-dom'
+import App from './App'
+import { AuthProvider } from './lib/auth'
+import './index.css'
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </BrowserRouter>
+  </StrictMode>,
+)
+
+````
+=== FILE: src/pages/AiAnalysis.tsx ===
+````
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { AiAnalysisCard } from '../components/AiAnalysisCard'
+import { CompanyScope } from '../components/CompanyScope'
+import { dt } from '../components/indicators'
+import { Spinner } from '../components/Spinner'
+import { EmptyState, ErrorBanner, Notice, PageHeader, type NoticeValue } from '../components/ui'
+import { hasIndicators, listAnalyses, shortSummary, type AiAnalysis } from '../lib/aiAnalyses'
+import { db } from '../lib/db'
+import { AiErrorBanner, AiProgress, useAiAnalysisRequest } from '../lib/useAiAnalysisRequest'
+import { useWorkingCompany } from '../lib/workingCompany'
+
+/** /ai-analysis — solicitar análise da IA e consultar o histórico (docs/PAGINAS.md). */
+export default function AiAnalysisPage() {
+  return (
+    <section>
+      <CompanyScope title="Análise da IA">
+        <AiAnalysis />
+      </CompanyScope>
+    </section>
+  )
+}
+
+function AiAnalysis() {
+  const { companyId } = useWorkingCompany()
+  const [items, setItems] = useState<AiAnalysis[] | null>(null)
+  const [ready, setReady] = useState<boolean | null>(null) // há indicadores calculados?
+  const [sectorNames, setSectorNames] = useState<Map<string, string>>(new Map())
+  const [loadError, setLoadError] = useState(false)
+  const [notice, setNotice] = useState<NoticeValue>(null)
+
+  const load = useCallback(async () => {
+    if (!companyId) return
+    setLoadError(false)
+    setItems(null)
+    try {
+      const [list, ind, sectors] = await Promise.all([
+        listAnalyses(companyId),
+        hasIndicators(companyId),
+        db().from('sectors').select('id, name').eq('company_id', companyId),
+      ])
+      if (sectors.error) throw sectors.error
+      setSectorNames(new Map(sectors.data.map((s) => [s.id, s.name])))
+      setReady(ind)
+      setItems(list)
+    } catch {
+      setLoadError(true)
+    }
+  }, [companyId])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const req = useAiAnalysisRequest(companyId, (a) => {
+    setItems((list) => [a, ...(list ?? [])])
+    setNotice({ kind: 'ok', text: 'Análise da IA gerada' })
+  })
+  const sectorName = useMemo(() => (id: string) => sectorNames.get(id) ?? 'setor removido', [sectorNames])
+  const [latest, ...older] = items ?? []
+
+  return (
+    <>
+      <PageHeader
+        title="Análise da IA"
+        description="Diagnóstico e sugestões de redistribuição gerados pela IA a partir dos indicadores OTZ calculados."
+        action={
+          <button
+            onClick={() => {
+              setNotice(null)
+              void req.run()
+            }}
+            disabled={!items || !ready || req.running}
+            title={ready === false ? 'Calcule os indicadores antes de solicitar a análise' : undefined}
+            className="flex items-center gap-2 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-900 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {req.running && <Spinner />}
+            {req.running ? 'Analisando…' : 'Solicitar análise da IA'}
+          </button>
+        }
+      />
+      <Notice value={notice} onClose={() => setNotice(null)} />
+      {req.running && <AiProgress elapsed={req.elapsed} />}
+      <AiErrorBanner message={req.error} onRetry={() => void req.run()} />
+
+      {ready === false && !loadError && (
+        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          A IA interpreta os indicadores já calculados. Calcule os indicadores antes de solicitar a análise.{' '}
+          <Link to="/indicators" className="inline-flex min-h-10 items-center font-semibold underline">
+            Ir para Indicadores OTZ
+          </Link>
+        </p>
+      )}
+
+      {loadError ? (
+        <ErrorBanner text="Não foi possível carregar as análises da IA" onRetry={() => void load()} />
+      ) : !items ? (
+        <div className="mt-6 space-y-3" aria-busy="true" aria-label="Carregando análises">
+          <div className="h-48 animate-pulse rounded-xl bg-slate-200" />
+          <div className="h-14 animate-pulse rounded-xl bg-slate-200" />
+          <div className="h-14 animate-pulse rounded-xl bg-slate-200" />
+        </div>
+      ) : items.length === 0 ? (
+        <EmptyState title="Nenhuma análise da IA ainda">
+          {ready
+            ? 'Solicite a primeira análise para receber o diagnóstico de cada setor e sugestões de redistribuição da equipe.'
+            : 'Depois de calcular os indicadores, solicite a análise para receber o diagnóstico e sugestões de redistribuição.'}
+        </EmptyState>
+      ) : (
+        <>
+          <div className="mt-6">
+            <AiAnalysisCard analysis={latest} loading={false} error={false} onRetry={() => void load()} sectorName={sectorName} />
+          </div>
+          {older.length > 0 && (
+            <section className="mt-6" aria-labelledby="history-title">
+              <h2 id="history-title" className="font-semibold text-slate-900">
+                Histórico ({older.length} {older.length === 1 ? 'análise anterior' : 'análises anteriores'})
+              </h2>
+              <ul className="mt-3 space-y-2">
+                {older.map((a) => (
+                  <li key={a.id}>
+                    <details className="group rounded-xl border border-slate-200 bg-white">
+                      <summary className="cursor-pointer list-none px-4 py-3 text-sm">
+                        <span className="font-medium text-slate-900">{dt.format(new Date(a.created_at))}</span>
+                        <span className="mt-0.5 block text-slate-600 group-open:hidden">{shortSummary(a.summary, 160)}</span>
+                      </summary>
+                      <div className="border-t border-slate-100 px-4 pb-4">
+                        <AiAnalysisCard analysis={a} loading={false} error={false} onRetry={() => {}} sectorName={sectorName} />
+                      </div>
+                    </details>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+    </>
+  )
+}
+
+````
+=== FILE: src/pages/CompanyProfile.tsx ===
+````
+import { useCallback, useEffect, useState } from 'react'
+import { CompanyScope } from '../components/CompanyScope'
+import { ErrorBanner, Notice, PageHeader, type NoticeValue } from '../components/ui'
+import { Spinner } from '../components/Spinner'
+import { getCompanyProfile, updateClientType, type ClientType, type CompanyProfile as Profile } from '../lib/companies'
+import { friendlyDbError } from '../lib/db'
+import { useWorkingCompany } from '../lib/workingCompany'
+
+const OPTIONS: Array<{ value: ClientType; title: string; text: string }> = [
+  { value: 'b2b', title: 'B2B — empresas', text: 'Atende outras empresas por contrato (ex.: conveniadas com ASO, PCMSO, e-Social). A carga vem de contratos ativos e permanentes.' },
+  { value: 'b2c', title: 'B2C — pessoas físicas', text: 'Atende o consumidor final diretamente. A demanda tende a variar com o volume de atendimentos.' },
+]
+
+/** /company-profile — tipo de cliente (B2B/B2C) e dados básicos (docs/PAGINAS.md). */
+export default function CompanyProfilePage() {
+  return (
+    <section className="max-w-2xl">
+      <PageHeader title="Perfil da empresa" description="Tipo de cliente atendido e dados básicos." />
+      <div className="mt-6">
+        <CompanyScope>
+          <ProfileForm />
+        </CompanyScope>
+      </div>
+    </section>
+  )
+}
+
+function ProfileForm() {
+  const { companyId } = useWorkingCompany()
+  const [profile, setProfile] = useState<Profile | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [clientType, setClientType] = useState<ClientType | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState<NoticeValue>(null)
+
+  const load = useCallback(async () => {
+    if (!companyId) return
+    setLoadError(false)
+    setProfile(null)
+    try {
+      const p = await getCompanyProfile(companyId)
+      setProfile(p)
+      setClientType(p.client_type)
+    } catch {
+      setLoadError(true)
+    }
+  }, [companyId])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  async function save() {
+    if (!companyId || !clientType) return
+    setSaving(true)
+    setNotice(null)
+    try {
+      await updateClientType(companyId, clientType)
+      setProfile((p) => (p ? { ...p, client_type: clientType } : p))
+      setNotice({ kind: 'ok', text: 'Perfil salvo' })
+    } catch (e) {
+      // mantém a seleção do usuário
+      setNotice({ kind: 'error', text: `Não foi possível salvar o perfil. ${friendlyDbError(e, '')}`.trim() })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loadError) return <ErrorBanner text="Não foi possível carregar o perfil da empresa" onRetry={() => void load()} />
+  const dirty = profile && clientType !== profile.client_type
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        void save()
+      }}
+      className="rounded-xl border border-slate-200 bg-white p-5"
+    >
+      <Notice value={notice} onClose={() => setNotice(null)} />
+      <h2 className="text-sm font-semibold text-slate-900">Dados da empresa</h2>
+
+      <label htmlFor="company-name" className="mt-4 block text-sm font-medium text-slate-700">
+        Nome
+      </label>
+      {profile ? (
+        <input id="company-name" value={profile.name} readOnly className="mt-1 block w-full cursor-not-allowed rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-600" />
+      ) : (
+        <div className="mt-1 h-10 animate-pulse rounded-lg bg-slate-200" aria-hidden="true" />
+      )}
+      <p className="mt-1 text-xs text-slate-500">Definido pela OTTIMIZZARE no cadastro da empresa.</p>
+
+      <fieldset className="mt-5">
+        <legend className="text-sm font-medium text-slate-700">Tipo de cliente atendido</legend>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          {OPTIONS.map((o) =>
+            profile ? (
+              <label
+                key={o.value}
+                className={`cursor-pointer rounded-lg border p-3 text-sm ${
+                  clientType === o.value ? 'border-brand-500 bg-brand-100/50' : 'border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <span className="flex items-center gap-2 font-semibold text-slate-900">
+                  <input type="radio" name="client_type" value={o.value} checked={clientType === o.value} onChange={() => setClientType(o.value)} className="accent-brand-700" />
+                  {o.title}
+                </span>
+                <span className="mt-1 block text-slate-600">{o.text}</span>
+              </label>
+            ) : (
+              <div key={o.value} className="h-24 animate-pulse rounded-lg bg-slate-200" aria-hidden="true" />
+            ),
+          )}
+        </div>
+      </fieldset>
+      <p className="mt-4 rounded-lg bg-brand-100/60 px-3 py-2 text-xs text-brand-900">
+        O tipo de cliente caracteriza a natureza da operação e é considerado na interpretação dos indicadores OTZ e nas recomendações da IA.
+      </p>
+
+      <button
+        type="submit"
+        disabled={!dirty || saving}
+        className="mt-5 flex items-center gap-2 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-900 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {saving && <Spinner />}
+        {saving ? 'Salvando…' : 'Salvar alterações'}
+      </button>
+    </form>
+  )
+}
+
+````
+=== FILE: src/pages/ConnectionStatus.tsx ===
+````
+import { useCallback, useEffect, useState } from 'react'
+import { runConnectionChecks, type Check, type CheckStatus } from '../lib/connection'
+
+const badge: Record<CheckStatus, string> = {
+  ok: 'bg-emerald-100 text-emerald-800',
+  warn: 'bg-amber-100 text-amber-800',
+  fail: 'bg-red-100 text-red-800',
+}
+const badgeLabel: Record<CheckStatus, string> = { ok: 'OK', warn: 'Atenção', fail: 'Falha' }
+
+/** Página técnica da fundação: confirma que o frontend fala com o Supabase. */
+export default function ConnectionStatus() {
+  const [checks, setChecks] = useState<Check[] | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  const run = useCallback(async () => {
+    setLoading(true)
+    setChecks(await runConnectionChecks())
+    setLoading(false)
+  }, [])
+
+  useEffect(() => {
+    void run()
+  }, [run])
+
+  return (
+    <main className="mx-auto max-w-2xl px-4 py-12">
+      <header className="mb-8">
+        <p className="text-xs font-semibold tracking-widest text-brand-700 uppercase">OTTIMIZZARE</p>
+        <h1 className="mt-1 text-2xl font-bold text-brand-900">Workforce Planning</h1>
+        <p className="mt-2 text-slate-600">Fundação do projeto — validação da conexão com o Supabase.</p>
+      </header>
+
+      <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+        {loading && !checks ? (
+          <p className="p-6 text-slate-500">Verificando conexão…</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {checks?.map((c) => (
+              <li key={c.label} className="flex items-start justify-between gap-4 p-4 sm:p-5">
+                <div className="min-w-0">
+                  <p className="font-medium">{c.label}</p>
+                  <p className="mt-0.5 text-sm break-words text-slate-600">{c.detail}</p>
+                </div>
+                <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge[c.status]}`}>
+                  {badgeLabel[c.status]}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <button
+        type="button"
+        onClick={() => void run()}
+        disabled={loading}
+        className="mt-6 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-900 disabled:opacity-50"
+      >
+        {loading ? 'Verificando…' : 'Verificar novamente'}
+      </button>
+    </main>
+  )
+}
+
+````
+=== FILE: src/pages/Conveniadas.tsx ===
+````
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { CompanyScope } from '../components/CompanyScope'
+import { DataTable, EmptyState, ErrorBanner, Field, FormDialog, Notice, PageHeader, PrimaryButton, RowActions, SummaryCard, inputCls, type NoticeValue } from '../components/ui'
+import {
+  deleteConveniada,
+  insertConveniadasBulk,
+  listConveniadas,
+  parseBulkNames,
+  saveConveniada,
+  setConveniadaActive,
+  type Conveniada,
+} from '../lib/conveniadas'
+import { friendlyDbError } from '../lib/db'
+import { useWorkingCompany } from '../lib/workingCompany'
+
+type StatusFilter = 'all' | 'active' | 'inactive'
+const PAGE = 100
+
+/** /conveniadas — contratos ativos e permanentes (docs/PAGINAS.md, RS-08). */
+export default function ConveniadasPage() {
+  return (
+    <section>
+      <CompanyScope title="Conveniadas">
+        <Conveniadas />
+      </CompanyScope>
+    </section>
+  )
+}
+
+function Conveniadas() {
+  const { companyId } = useWorkingCompany()
+  const [rows, setRows] = useState<Conveniada[] | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [query, setQuery] = useState('')
+  const [status, setStatus] = useState<StatusFilter>('all')
+  const [limit, setLimit] = useState(PAGE)
+  const [editing, setEditing] = useState<Conveniada | 'new' | null>(null)
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [notice, setNotice] = useState<NoticeValue>(null)
+
+  const load = useCallback(async () => {
+    if (!companyId) return
+    setLoadError(false)
+    setRows(null)
+    try {
+      setRows(await listConveniadas(companyId))
+    } catch {
+      setLoadError(true)
+    }
+  }, [companyId])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase('pt-BR')
+    return (rows ?? []).filter(
+      (c) =>
+        (status === 'all' || (status === 'active' ? c.active : !c.active)) &&
+        (!q || c.name.toLocaleLowerCase('pt-BR').includes(q) || (c.notes ?? '').toLocaleLowerCase('pt-BR').includes(q)),
+    )
+  }, [rows, query, status])
+
+  useEffect(() => setLimit(PAGE), [query, status])
+
+  const activeCount = rows ? rows.filter((c) => c.active).length : undefined
+
+  async function toggle(c: Conveniada) {
+    setBusy(c.id)
+    try {
+      await setConveniadaActive(c.id, !c.active)
+      setRows((r) => (r ?? []).map((x) => (x.id === c.id ? { ...x, active: !c.active } : x)))
+      setNotice({ kind: 'ok', text: `"${c.name}" ${c.active ? 'desativada' : 'reativada'}` })
+    } catch (e) {
+      setNotice({ kind: 'error', text: friendlyDbError(e, 'Não foi possível alterar o status') })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function remove(c: Conveniada) {
+    setBusy(c.id)
+    try {
+      await deleteConveniada(c.id)
+      setRows((r) => (r ?? []).filter((x) => x.id !== c.id))
+      setNotice({ kind: 'ok', text: `"${c.name}" excluída` })
+    } catch (e) {
+      setNotice({ kind: 'error', text: friendlyDbError(e, 'Não foi possível excluir') })
+    } finally {
+      setBusy(null)
+      setConfirming(null)
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Conveniadas"
+        description="Contratos ativos e permanentes que geram carga administrativa contínua (ASO, PCMSO, e-Social…)."
+        action={
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setBulkOpen(true)}
+              disabled={!rows}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+            >
+              Adicionar em lote
+            </button>
+            <PrimaryButton onClick={() => setEditing('new')} disabled={!rows}>
+              Nova conveniada
+            </PrimaryButton>
+          </div>
+        }
+      />
+      <Notice value={notice} onClose={() => setNotice(null)} />
+
+      <div className="mt-6 grid gap-3 sm:grid-cols-3">
+        <SummaryCard label="Conveniadas ativas" value={loadError ? null : activeCount} hint="contam para clientes por colaborador" />
+      </div>
+
+      {loadError ? (
+        <ErrorBanner text="Não foi possível carregar as conveniadas" onRetry={() => void load()} />
+      ) : rows && rows.length === 0 ? (
+        <EmptyState title="Nenhuma conveniada cadastrada">
+          Registre os contratos ativos permanentes da empresa — um a um ou colando a lista inteira.
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <button onClick={() => setBulkOpen(true)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">
+              Adicionar em lote
+            </button>
+            <PrimaryButton onClick={() => setEditing('new')}>Nova conveniada</PrimaryButton>
+          </div>
+        </EmptyState>
+      ) : (
+        <>
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Buscar por nome ou observação"
+              aria-label="Buscar conveniada"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 sm:max-w-xs"
+            />
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as StatusFilter)}
+              aria-label="Filtrar por status"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500"
+            >
+              <option value="all">Todas</option>
+              <option value="active">Ativas</option>
+              <option value="inactive">Inativas</option>
+            </select>
+            {rows && <p className="self-center text-sm text-slate-500 sm:ml-auto">{filtered.length.toLocaleString('pt-BR')} resultado(s)</p>}
+          </div>
+          <DataTable
+            loading={!rows}
+            isEmpty={Boolean(rows) && filtered.length === 0}
+            emptyText="Nenhuma conveniada encontrada com esses filtros."
+            minWidth={640}
+            headers={[{ label: 'Nome' }, { label: 'Status' }, { label: 'Observações' }, { label: 'Ações', align: 'right' }]}
+          >
+            {filtered.slice(0, limit).map((c) => (
+              <tr key={c.id}>
+                <td className="px-4 py-3 font-medium text-slate-900">{c.name}</td>
+                <td className="px-4 py-3">
+                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${c.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}>
+                    {c.active ? 'Ativa' : 'Inativa'}
+                  </span>
+                </td>
+                <td className="max-w-xs truncate px-4 py-3 text-slate-600" title={c.notes ?? ''}>
+                  {c.notes || '—'}
+                </td>
+                <td className="px-4 py-3 text-right whitespace-nowrap">
+                  <RowActions
+                    busy={busy === c.id}
+                    confirming={confirming === c.id}
+                    onEdit={() => setEditing(c)}
+                    onAskDelete={() => setConfirming(c.id)}
+                    onConfirmDelete={() => void remove(c)}
+                    onCancelDelete={() => setConfirming(null)}
+                    extra={
+                      <button onClick={() => void toggle(c)} className="font-medium text-slate-600 hover:underline">
+                        {c.active ? 'Desativar' : 'Reativar'}
+                      </button>
+                    }
+                  />
+                </td>
+              </tr>
+            ))}
+          </DataTable>
+          {filtered.length > limit && (
+            <div className="mt-3 text-center">
+              <button onClick={() => setLimit((l) => l + PAGE)} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">
+                Mostrar mais ({(filtered.length - limit).toLocaleString('pt-BR')} restantes)
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {editing && companyId && rows && (
+        <ConveniadaDialog
+          companyId={companyId}
+          conveniada={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={(name, isNew) => {
+            setEditing(null)
+            setNotice({ kind: 'ok', text: isNew ? `"${name}" cadastrada` : `"${name}" atualizada` })
+            void load()
+          }}
+        />
+      )}
+      {bulkOpen && companyId && rows && (
+        <BulkDialog
+          companyId={companyId}
+          existing={rows.map((r) => r.name)}
+          onClose={() => setBulkOpen(false)}
+          onSaved={(created, skipped) => {
+            setBulkOpen(false)
+            setNotice({ kind: 'ok', text: `${created.toLocaleString('pt-BR')} conveniada(s) cadastrada(s)${skipped ? ` · ${skipped} repetida(s) ignorada(s)` : ''}` })
+            void load()
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function ConveniadaDialog({
+  companyId,
+  conveniada,
+  onClose,
+  onSaved,
+}: {
+  companyId: string
+  conveniada: Conveniada | null
+  onClose: () => void
+  onSaved: (name: string, isNew: boolean) => void
+}) {
+  const [name, setName] = useState(conveniada?.name ?? '')
+  const [active, setActive] = useState(conveniada?.active ?? true)
+  const [notes, setNotes] = useState(conveniada?.notes ?? '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const trimmed = name.trim()
+
+  async function submit() {
+    setSaving(true)
+    setError(null)
+    try {
+      await saveConveniada(companyId, { name: trimmed, active, notes: notes.trim() || null }, conveniada?.id)
+      onSaved(trimmed, !conveniada)
+    } catch (e) {
+      setError(friendlyDbError(e, 'Não foi possível salvar a conveniada'))
+      setSaving(false)
+    }
+  }
+
+  return (
+    <FormDialog
+      title={conveniada ? 'Editar conveniada' : 'Nova conveniada'}
+      error={error}
+      submitting={saving}
+      canSubmit={Boolean(trimmed)}
+      submitLabel={conveniada ? 'Salvar' : 'Cadastrar'}
+      onSubmit={() => void submit()}
+      onClose={onClose}
+    >
+      <Field id="conv-name" label="Nome do contrato" error={name && !trimmed ? 'Informe o nome' : undefined}>
+        <input id="conv-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} className={inputCls()} />
+      </Field>
+      <label className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 px-3 py-2.5">
+        <span>
+          <span className="block text-sm font-medium text-slate-700">Contrato ativo e permanente</span>
+          <span className="block text-xs text-slate-500">Só conveniadas ativas entram no cálculo dos indicadores.</span>
+        </span>
+        <input id="conv-active" type="checkbox" role="switch" checked={active} onChange={(e) => setActive(e.target.checked)} className="size-5 accent-brand-700" />
+      </label>
+      <Field id="conv-notes" label="Observações" hint="Ex.: ASO, PCMSO, vencimentos, laudos.">
+        <textarea id="conv-notes" rows={3} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} className={inputCls()} />
+      </Field>
+    </FormDialog>
+  )
+}
+
+function BulkDialog({
+  companyId,
+  existing,
+  onClose,
+  onSaved,
+}: {
+  companyId: string
+  existing: string[]
+  onClose: () => void
+  onSaved: (created: number, skipped: number) => void
+}) {
+  const [text, setText] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const parsed = useMemo(() => parseBulkNames(text, existing), [text, existing])
+
+  async function submit() {
+    setSaving(true)
+    setError(null)
+    try {
+      onSaved(await insertConveniadasBulk(companyId, parsed.names), parsed.duplicates)
+    } catch (e) {
+      const created = (e as { created?: number }).created ?? 0
+      setError(`${friendlyDbError(e, 'Não foi possível cadastrar a lista')}${created ? ` — ${created} já foram cadastradas; recarregue antes de tentar de novo.` : ''}`)
+      setSaving(false)
+    }
+  }
+
+  return (
+    <FormDialog
+      title="Adicionar conveniadas em lote"
+      description="Cole os nomes dos contratos ativos, um por linha (por exemplo, copiados de uma planilha). Todas entram como ativas."
+      error={error}
+      submitting={saving}
+      canSubmit={parsed.names.length > 0}
+      submitLabel={parsed.names.length ? `Cadastrar ${parsed.names.length.toLocaleString('pt-BR')}` : 'Cadastrar'}
+      onSubmit={() => void submit()}
+      onClose={onClose}
+    >
+      <Field id="bulk-names" label="Nomes (um por linha)">
+        <textarea id="bulk-names" rows={10} value={text} onChange={(e) => setText(e.target.value)} className={`${inputCls()} font-mono text-xs`} />
+      </Field>
+      <p className="text-xs text-slate-500" aria-live="polite">
+        {parsed.names.length.toLocaleString('pt-BR')} nova(s)
+        {parsed.duplicates ? ` · ${parsed.duplicates} repetida(s) ou já cadastrada(s) serão ignoradas` : ''}
+      </p>
+    </FormDialog>
+  )
+}
+
+````
+=== FILE: src/pages/Dashboard.tsx ===
+````
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, Navigate } from 'react-router-dom'
+import { AiAnalysisCard } from '../components/AiAnalysisCard'
+import { SectorStatusList, StatusDistribution, dt } from '../components/indicators'
+import { ErrorBanner, SummaryCard } from '../components/ui'
+import { getLatestAnalysis, type AiAnalysis } from '../lib/aiAnalyses'
+import { useAuth } from '../lib/auth'
+import { loadIndicators, type IndicatorsView } from '../lib/indicators'
+import { useWorkingCompany } from '../lib/workingCompany'
+
+const SHORTCUTS = [
+  { to: '/sectors', label: 'Gerenciar setores' },
+  { to: '/employees', label: 'Colaboradores' },
+  { to: '/conveniadas', label: 'Conveniadas' },
+  { to: '/pops', label: 'POPs' },
+  { to: '/indicators', label: 'Calcular indicadores' },
+]
+
+/** /dashboard — painel inicial do Gestor (docs/PAGINAS.md). */
+export default function DashboardPage() {
+  const { isMaster, companyId, options, optionsError } = useWorkingCompany()
+  // O Master acompanha empresas pelo painel dele (PAGINAS.md: /master/companies/:companyId);
+  // espera a lista de empresas para saber qual ele estava acompanhando.
+  if (isMaster && !options && !optionsError) return <p className="text-sm text-slate-500">Carregando…</p>
+  if (isMaster) return <Navigate to={companyId ? `/master/companies/${companyId}` : '/master/companies'} replace />
+  return <Dashboard />
+}
+
+function Dashboard() {
+  const { profile, company } = useAuth()
+  const { companyId } = useWorkingCompany()
+  const [view, setView] = useState<IndicatorsView | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [analysis, setAnalysis] = useState<AiAnalysis | null>(null)
+  const [analysisState, setAnalysisState] = useState<'loading' | 'ready' | 'error'>('loading')
+
+  const loadView = useCallback(async () => {
+    if (!companyId) return
+    setLoadError(false)
+    setView(null)
+    try {
+      setView(await loadIndicators(companyId))
+    } catch {
+      setLoadError(true)
+    }
+  }, [companyId])
+
+  const loadAnalysis = useCallback(async () => {
+    if (!companyId) return
+    setAnalysisState('loading')
+    try {
+      setAnalysis(await getLatestAnalysis(companyId))
+      setAnalysisState('ready')
+    } catch {
+      setAnalysisState('error')
+    }
+  }, [companyId])
+
+  useEffect(() => {
+    void loadView()
+    void loadAnalysis()
+  }, [loadView, loadAnalysis])
+
+  const sectorName = useMemo(() => {
+    const m = new Map((view?.sectors ?? []).map((s) => [s.id, s.name]))
+    return (id: string) => m.get(id) ?? 'setor removido'
+  }, [view])
+
+  const firstName = (profile?.full_name || profile?.email || '').split(/[\s@]/)[0]
+  const onboarding = view && !view.lastCalculatedAt
+
+  return (
+    <section>
+      <p className="text-sm text-slate-500">Olá, {firstName}</p>
+      <h1 className="text-xl font-bold text-brand-900">{company?.name}</h1>
+      <p className="mt-1 text-sm text-slate-600">Visão geral do dimensionamento da equipe.</p>
+
+      {loadError ? (
+        <ErrorBanner text="Não foi possível carregar o painel" onRetry={() => void loadView()} />
+      ) : (
+        <>
+          <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <SummaryCard label="Setores" value={view?.sectors.length} />
+            <SummaryCard label="Colaboradores" value={view?.employeesTotal} />
+            <SummaryCard label="Conveniadas ativas" value={view?.activeConveniadas} />
+            <SummaryCard label="POPs" value={view?.popsTotal} />
+          </div>
+
+          <div className="mt-6 grid gap-6 lg:grid-cols-5">
+            <div className="lg:col-span-3">
+              {!view ? (
+                <div className="h-64 animate-pulse rounded-xl bg-slate-200" aria-hidden="true" />
+              ) : onboarding ? (
+                <Checklist view={view} />
+              ) : (
+                <section className="rounded-xl border border-slate-200 bg-white p-5" aria-labelledby="status-title">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 id="status-title" className="font-semibold text-slate-900">
+                      Status por setor
+                    </h2>
+                    <Link to="/indicators" className="inline-flex min-h-10 items-center text-sm font-medium text-brand-500 hover:underline">
+                      Ver indicadores →
+                    </Link>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">Último cálculo: {dt.format(new Date(view.lastCalculatedAt!))}</p>
+                  <div className="mt-3">
+                    <StatusDistribution sectors={view.sectors} />
+                  </div>
+                  <div className="mt-3">
+                    <SectorStatusList sectors={view.sectors} />
+                  </div>
+                </section>
+              )}
+            </div>
+            <div className="space-y-6 lg:col-span-2">
+              <AiAnalysisCard
+                compact
+                analysis={analysis}
+                loading={analysisState === 'loading'}
+                error={analysisState === 'error'}
+                onRetry={() => void loadAnalysis()}
+                sectorName={sectorName}
+              />
+              <nav aria-label="Atalhos" className="rounded-xl border border-slate-200 bg-white p-5">
+                <h2 className="font-semibold text-slate-900">Atalhos</h2>
+                <ul className="mt-3 grid grid-cols-2 gap-2">
+                  {SHORTCUTS.map((s) => (
+                    <li key={s.to}>
+                      <Link to={s.to} className="block rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:border-brand-500 hover:text-brand-700">
+                        {s.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+/** Primeiros passos (empresa sem indicadores calculados ainda). */
+function Checklist({ view }: { view: IndicatorsView }) {
+  const steps = [
+    { label: 'Defina o perfil da empresa (B2B ou B2C)', to: '/company-profile', done: true },
+    { label: 'Cadastre os setores', to: '/sectors', done: view.sectors.length > 0 },
+    { label: 'Cadastre os colaboradores', to: '/employees', done: view.employeesTotal > 0 },
+    { label: 'Cadastre as conveniadas ativas', to: '/conveniadas', done: view.activeConveniadas > 0 },
+    { label: 'Envie os POPs de cada setor', to: '/pops', done: view.popsTotal > 0 },
+    { label: 'Calcule os indicadores', to: '/indicators', done: Boolean(view.lastCalculatedAt) },
+  ]
+  const next = steps.findIndex((s) => !s.done)
+  const doneCount = steps.filter((s) => s.done).length
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-5" aria-labelledby="checklist-title">
+      <h2 id="checklist-title" className="font-semibold text-slate-900">
+        Primeiros passos
+      </h2>
+      <p className="mt-1 text-sm text-slate-500">
+        {doneCount} de {steps.length} concluídos. Com os cadastros completos, calcule os indicadores para ver o status de cada setor.
+      </p>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+        <div className="h-full rounded-full bg-brand-500" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
+      </div>
+      <ol className="mt-4 space-y-2">
+        {steps.map((s, i) => (
+          <li key={s.to}>
+            <Link
+              to={s.to}
+              className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm ${
+                i === next ? 'border-brand-500 bg-brand-100/40 font-medium text-brand-900' : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+              aria-current={i === next ? 'step' : undefined}
+            >
+              <span
+                className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                  s.done ? 'bg-emerald-500 text-white' : 'border border-slate-300 text-slate-500'
+                }`}
+                aria-label={s.done ? 'concluído' : 'pendente'}
+              >
+                {s.done ? '✓' : i + 1}
+              </span>
+              <span className={s.done ? 'text-slate-500 line-through decoration-slate-300' : ''}>{s.label}</span>
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+````
+=== FILE: src/pages/Employees.tsx ===
+````
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { CompanyScope } from '../components/CompanyScope'
+import { DataTable, EmptyState, ErrorBanner, Field, FormDialog, Notice, PageHeader, PrimaryButton, RowActions, inputCls, type NoticeValue } from '../components/ui'
+import { friendlyDbError } from '../lib/db'
+import { deleteEmployee, listEmployees, listSectorOptions, saveEmployee, type Employee, type SectorOption } from '../lib/employees'
+import { useWorkingCompany } from '../lib/workingCompany'
+
+/** /employees — colaboradores por setor e tarefas por colaborador (docs/PAGINAS.md, RS-07). */
+export default function EmployeesPage() {
+  return (
+    <section>
+      <CompanyScope title="Colaboradores">
+        <Employees />
+      </CompanyScope>
+    </section>
+  )
+}
+
+function Employees() {
+  const { companyId } = useWorkingCompany()
+  const [sectors, setSectors] = useState<SectorOption[] | null>(null)
+  const [rows, setRows] = useState<Employee[] | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [sectorFilter, setSectorFilter] = useState('')
+  const [editing, setEditing] = useState<Employee | 'new' | null>(null)
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [notice, setNotice] = useState<NoticeValue>(null)
+
+  const load = useCallback(async () => {
+    if (!companyId) return
+    setLoadError(false)
+    setRows(null)
+    setSectors(null)
+    try {
+      const [s, e] = await Promise.all([listSectorOptions(companyId), listEmployees(companyId)])
+      setSectors(s)
+      setRows(e)
+    } catch {
+      setLoadError(true)
+    }
+  }, [companyId])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const sectorName = useMemo(() => new Map((sectors ?? []).map((s) => [s.id, s.name])), [sectors])
+  const counts = useMemo(() => (rows ?? []).reduce((m, r) => m.set(r.sector_id, (m.get(r.sector_id) ?? 0) + 1), new Map<string, number>()), [rows])
+  const visible = (rows ?? []).filter((r) => !sectorFilter || r.sector_id === sectorFilter)
+  const totalTasks = visible.reduce((sum, r) => sum + r.tasks_per_employee, 0)
+
+  async function remove(emp: Employee) {
+    setBusy(emp.id)
+    try {
+      await deleteEmployee(emp.id)
+      setRows((r) => (r ?? []).filter((x) => x.id !== emp.id))
+      setNotice({ kind: 'ok', text: `Colaborador "${emp.full_name}" excluído` })
+    } catch (e) {
+      setNotice({ kind: 'error', text: friendlyDbError(e, 'Não foi possível excluir o colaborador') })
+    } finally {
+      setBusy(null)
+      setConfirming(null)
+    }
+  }
+
+  const noSectors = sectors?.length === 0
+
+  return (
+    <>
+      <PageHeader
+        title="Colaboradores"
+        description="Colaboradores por setor e a carga operacional (tarefas mapeadas por colaborador)."
+        action={<PrimaryButton onClick={() => setEditing('new')} disabled={!sectors || noSectors}>Novo colaborador</PrimaryButton>}
+      />
+      <Notice value={notice} onClose={() => setNotice(null)} />
+
+      {loadError ? (
+        <ErrorBanner text="Não foi possível carregar os colaboradores" onRetry={() => void load()} />
+      ) : noSectors ? (
+        <EmptyState title="Nenhum setor cadastrado">
+          Cada colaborador pertence a um setor. Cadastre os setores primeiro.
+          <Link to="/sectors" className="mt-4 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-900">
+            Ir para Setores
+          </Link>
+        </EmptyState>
+      ) : rows && rows.length === 0 ? (
+        <EmptyState title="Nenhum colaborador cadastrado">
+          Cadastre os colaboradores de cada setor e as tarefas mapeadas para cada um.
+          <PrimaryButton className="mt-4" onClick={() => setEditing('new')}>
+            Novo colaborador
+          </PrimaryButton>
+        </EmptyState>
+      ) : (
+        <>
+          <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            {sectors ? (
+              <select
+                value={sectorFilter}
+                onChange={(e) => setSectorFilter(e.target.value)}
+                aria-label="Filtrar por setor"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 sm:w-auto"
+              >
+                <option value="">Todos os setores ({rows?.length ?? '…'})</option>
+                {sectors.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({counts.get(s.id) ?? 0})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="h-9 w-56 animate-pulse rounded-lg bg-slate-200" aria-hidden="true" />
+            )}
+            {rows && (
+              <p className="text-sm text-slate-600">
+                {visible.length} {visible.length === 1 ? 'colaborador' : 'colaboradores'} · {totalTasks.toLocaleString('pt-BR')} tarefas mapeadas
+              </p>
+            )}
+          </div>
+          <DataTable
+            loading={!rows || !sectors}
+            isEmpty={Boolean(rows) && visible.length === 0}
+            emptyText="Nenhum colaborador neste setor."
+            headers={[{ label: 'Nome' }, { label: 'Setor' }, { label: 'Tarefas por colaborador' }, { label: 'Ações', align: 'right' }]}
+          >
+            {visible.map((emp) => (
+              <tr key={emp.id}>
+                <td className="px-4 py-3 font-medium text-slate-900">{emp.full_name}</td>
+                <td className="px-4 py-3 text-slate-700">{sectorName.get(emp.sector_id) ?? '—'}</td>
+                <td className="px-4 py-3 text-slate-700">{emp.tasks_per_employee}</td>
+                <td className="px-4 py-3 text-right whitespace-nowrap">
+                  <RowActions
+                    busy={busy === emp.id}
+                    confirming={confirming === emp.id}
+                    onEdit={() => setEditing(emp)}
+                    onAskDelete={() => setConfirming(emp.id)}
+                    onConfirmDelete={() => void remove(emp)}
+                    onCancelDelete={() => setConfirming(null)}
+                  />
+                </td>
+              </tr>
+            ))}
+          </DataTable>
+        </>
+      )}
+
+      {editing && sectors && companyId && (
+        <EmployeeDialog
+          companyId={companyId}
+          sectors={sectors}
+          employee={editing === 'new' ? null : editing}
+          defaultSector={sectorFilter}
+          onClose={() => setEditing(null)}
+          onSaved={(name, isNew) => {
+            setEditing(null)
+            setNotice({ kind: 'ok', text: isNew ? `Colaborador "${name}" cadastrado` : `Colaborador "${name}" atualizado` })
+            void load()
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function EmployeeDialog({
+  companyId,
+  sectors,
+  employee,
+  defaultSector,
+  onClose,
+  onSaved,
+}: {
+  companyId: string
+  sectors: SectorOption[]
+  employee: Employee | null
+  defaultSector: string
+  onClose: () => void
+  onSaved: (name: string, isNew: boolean) => void
+}) {
+  const [name, setName] = useState(employee?.full_name ?? '')
+  const [sectorId, setSectorId] = useState(employee?.sector_id ?? (defaultSector || (sectors.length === 1 ? sectors[0].id : '')))
+  const [tasks, setTasks] = useState(employee ? String(employee.tasks_per_employee) : '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const trimmed = name.trim()
+  const tasksNum = Number(tasks)
+  const errs: Record<string, string | undefined> = {}
+  if (name && !trimmed) errs.name = 'Informe o nome'
+  if (tasks !== '' && (!Number.isInteger(tasksNum) || tasksNum < 0)) errs.tasks = 'Use um número inteiro maior ou igual a zero'
+  const canSubmit = Boolean(trimmed) && Boolean(sectorId) && tasks !== '' && !errs.name && !errs.tasks
+
+  async function submit() {
+    setSaving(true)
+    setError(null)
+    try {
+      await saveEmployee(companyId, { full_name: trimmed, sector_id: sectorId, tasks_per_employee: tasksNum }, employee?.id)
+      onSaved(trimmed, !employee)
+    } catch (e) {
+      setError(friendlyDbError(e, 'Não foi possível salvar o colaborador'))
+      setSaving(false)
+    }
+  }
+
+  return (
+    <FormDialog
+      title={employee ? 'Editar colaborador' : 'Novo colaborador'}
+      error={error}
+      submitting={saving}
+      canSubmit={canSubmit}
+      submitLabel={employee ? 'Salvar' : 'Cadastrar'}
+      onSubmit={() => void submit()}
+      onClose={onClose}
+    >
+      <Field id="emp-name" label="Nome" error={errs.name}>
+        <input id="emp-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} className={inputCls(errs.name)} />
+      </Field>
+      <Field id="emp-sector" label="Setor" error={!sectorId && name ? 'Selecione o setor' : undefined}>
+        <select id="emp-sector" value={sectorId} onChange={(e) => setSectorId(e.target.value)} className={inputCls()}>
+          <option value="">Selecione…</option>
+          {sectors.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field id="emp-tasks" label="Tarefas por colaborador" error={errs.tasks} hint="Quantidade de tarefas mapeadas para este colaborador (carga operacional).">
+        <input id="emp-tasks" type="number" inputMode="numeric" min={0} step={1} value={tasks} onChange={(e) => setTasks(e.target.value)} className={inputCls(errs.tasks)} />
+      </Field>
+    </FormDialog>
+  )
+}
+
+````
+=== FILE: src/pages/Indicators.tsx ===
+````
+import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { CompanyScope } from '../components/CompanyScope'
+import { IndicatorsLegend, SectorIndicatorsTable, dt } from '../components/indicators'
+import { Spinner } from '../components/Spinner'
+import { EmptyState, ErrorBanner, Notice, PageHeader, SummaryCard } from '../components/ui'
+import { loadIndicators, type IndicatorsView, type Status } from '../lib/indicators'
+import { CalcErrorBanner, useIndicatorsCalc } from '../lib/useIndicatorsCalc'
+import { useWorkingCompany } from '../lib/workingCompany'
+
+/** /indicators — cálculo e tabela dos 5 indicadores OTZ por setor (docs/PAGINAS.md). */
+export default function IndicatorsPage() {
+  return (
+    <section>
+      <CompanyScope title="Indicadores OTZ">
+        <Indicators />
+      </CompanyScope>
+    </section>
+  )
+}
+
+function Indicators() {
+  const { companyId } = useWorkingCompany()
+  const [view, setView] = useState<IndicatorsView | null>(null)
+  const [loadError, setLoadError] = useState(false)
+
+  const load = useCallback(async () => {
+    if (!companyId) return
+    setLoadError(false)
+    try {
+      setView(await loadIndicators(companyId))
+    } catch {
+      setLoadError(true)
+    }
+  }, [companyId])
+
+  useEffect(() => {
+    setView(null)
+    void load()
+  }, [load])
+
+  const calc = useIndicatorsCalc(companyId, load)
+  const sectors = view?.sectors
+  const statuses = (sectors ?? []).map((s) => s.latest?.status).filter(Boolean) as Status[]
+  const count = (st: Status) => (view ? statuses.filter((x) => x === st).length : undefined)
+  const neverCalculated = view && !view.lastCalculatedAt
+  const readyCount = (sectors ?? []).filter((s) => s.missing.length === 0).length
+
+  return (
+    <>
+      <PageHeader
+        title="Indicadores OTZ"
+        description="Os cinco indicadores da metodologia OTZ por setor e o status de dimensionamento."
+        action={
+          <button
+            onClick={() => void calc.runCompany()}
+            disabled={!view || !sectors?.length || calc.running !== null || readyCount === 0}
+            title={readyCount === 0 && sectors?.length ? 'Nenhum setor com os cadastros completos' : undefined}
+            className="flex items-center gap-2 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-900 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {calc.running === 'company' && <Spinner />}
+            {calc.running === 'company' ? 'Calculando…' : neverCalculated ? 'Calcular indicadores' : 'Recalcular empresa'}
+          </button>
+        }
+      />
+      <Notice value={calc.notice} onClose={() => calc.setNotice(null)} />
+      <CalcErrorBanner error={calc.calcError} />
+
+      {loadError ? (
+        <ErrorBanner text="Não foi possível carregar os indicadores" onRetry={() => void load()} />
+      ) : sectors && sectors.length === 0 ? (
+        <EmptyState title="A empresa ainda não tem setores">
+          Os indicadores são calculados por setor. Cadastre os setores, colaboradores, conveniadas e POPs primeiro.
+          <Link to="/sectors" className="mt-4 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-900">
+            Ir para Setores
+          </Link>
+        </EmptyState>
+      ) : (
+        <>
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <SummaryCard label="Em sobrecarga" value={count('overload')} />
+            <SummaryCard label="Em equilíbrio" value={count('balanced')} />
+            <SummaryCard label="Em ociosidade" value={count('idle')} />
+            <SummaryCard label="Conveniadas ativas" value={view?.activeConveniadas} hint="base de clientes por colaborador" />
+          </div>
+          <p className="mt-4 text-sm text-slate-500">
+            {view?.lastCalculatedAt
+              ? `Último cálculo: ${dt.format(new Date(view.lastCalculatedAt))}. Cada cálculo gera um novo registro — o histórico é preservado.`
+              : view
+                ? 'Os indicadores ainda não foram calculados. Use "Calcular indicadores" para gerar o primeiro registro.'
+                : ' '}
+          </p>
+          <SectorIndicatorsTable sectors={sectors ?? null} running={calc.running} onCalc={(s) => void calc.runSector(s)} />
+          <IndicatorsLegend />
+        </>
+      )}
+    </>
+  )
+}
+
+````
+=== FILE: src/pages/Login.tsx ===
+````
+import { useEffect, useState, type FormEvent } from 'react'
+import { Navigate, useLocation } from 'react-router-dom'
+import { useAuth } from '../lib/auth'
+import { envProblems } from '../lib/env'
+import { homeFor, isRoleArea } from '../lib/roles'
+import { Spinner } from '../components/Spinner'
+
+/** /login — porta única de entrada, e-mail + senha (docs/PAGINAS.md). */
+export default function Login() {
+  const { status, profile, accessError, signIn } = useAuth()
+  const location = useLocation()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [showHelp, setShowHelp] = useState(false)
+
+  // Após o login o AuthProvider carrega o perfil; aqui só acompanhamos o resultado
+  useEffect(() => {
+    if (status !== 'loading') setSubmitting(false)
+  }, [status])
+
+  // Já autenticado → vai direto para o painel (ou para a rota que pediu antes)
+  if (status === 'ready' && profile) {
+    const from = (location.state as { from?: string } | null)?.from
+    const target = from && from !== '/' && isRoleArea(profile.role, from) ? from : homeFor(profile.role)
+    return <Navigate to={target} replace />
+  }
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+    setSubmitting(true)
+    const result = await signIn(email, password)
+    if (result.error) {
+      setError(result.error)
+      setSubmitting(false)
+    }
+  }
+
+  const configError = envProblems.length > 0
+  const message = error ?? accessError
+  const canSubmit = email.trim() !== '' && password !== '' && !submitting && !configError
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-gradient-to-b from-brand-900 to-brand-700 px-4 py-10">
+      <div className="w-full max-w-sm">
+        <div className="mb-8 text-center text-white">
+          <p className="text-xs font-semibold tracking-[0.3em] text-brand-100/80 uppercase">OTTIMIZZARE</p>
+          <h1 className="mt-1 text-2xl font-bold">Workforce Planning</h1>
+          <p className="mt-1 text-sm text-brand-100/80">Dimensionamento de equipes · Metodologia OTZ</p>
+        </div>
+
+        <form onSubmit={onSubmit} noValidate className="rounded-2xl bg-white p-6 shadow-xl sm:p-8">
+          <h2 className="text-lg font-semibold text-slate-900">Entrar</h2>
+
+          {configError && (
+            <p role="alert" className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              Sistema não configurado: {envProblems.join(' · ')}
+            </p>
+          )}
+          {message && (
+            <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+              {message}
+            </p>
+          )}
+
+          <label className="mt-5 block text-sm font-medium text-slate-700" htmlFor="email">
+            E-mail
+          </label>
+          <input
+            id="email"
+            type="email"
+            autoComplete="email"
+            inputMode="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+          />
+
+          <label className="mt-4 block text-sm font-medium text-slate-700" htmlFor="password">
+            Senha
+          </label>
+          <input
+            id="password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+          />
+
+          <button
+            type="submit"
+            disabled={!canSubmit}
+            className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-900 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {submitting && <Spinner />}
+            {submitting ? 'Entrando…' : 'Entrar'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowHelp((v) => !v)}
+            className="mt-4 w-full text-center text-xs text-slate-500 underline-offset-2 hover:underline"
+            aria-expanded={showHelp}
+          >
+            Esqueceu a senha ou não tem acesso?
+          </button>
+          {showHelp && (
+            <p className="mt-2 text-center text-xs text-slate-500">
+              Os acessos são criados pela OTTIMIZZARE. Entre em contato com a consultoria para recuperar ou solicitar o seu.
+            </p>
+          )}
+        </form>
+
+        <p className="mt-6 text-center text-xs text-brand-100/70">Acesso restrito a usuários autorizados pela OTTIMIZZARE.</p>
+      </div>
+    </main>
+  )
+}
+
+````
+=== FILE: src/pages/NotFound.tsx ===
+````
+import { Link } from 'react-router-dom'
+
+export default function NotFound() {
+  return (
+    <section className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center gap-4 px-4 text-center">
+      <p className="text-sm font-semibold text-brand-700">404</p>
+      <h1 className="text-2xl font-bold">Página não encontrada</h1>
+      <Link to="/" className="text-brand-500 underline">
+        Voltar ao início
+      </Link>
+    </section>
+  )
+}
+
+````
